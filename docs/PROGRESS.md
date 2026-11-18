@@ -6,12 +6,13 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
 
 ## Current task
-Set up workflow and progress tracking ([#1](https://github.com/RuqoomTech/Anqa/issues/1)), branch `setup/workflow`. PR open, waiting for the owner's review.
+Set up workflow and progress tracking ([#1](https://github.com/RuqoomTech/Anqa/issues/1)), branch `setup/workflow`, [PR #9](https://github.com/RuqoomTech/Anqa/pull/9) open, waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
 | --- | --- | --- |
 | 2026-11-18 | Labels, milestones (Phases 0 to 3b) and Phase 0 issues #2 to #8 created on GitHub | none (GitHub only) |
+| 2026-11-18 | Workflow rules, PROGRESS.md, PR and issue templates (#1) | [#9](https://github.com/RuqoomTech/Anqa/pull/9) (open) |
 
 ## Next up
 Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one PR.
