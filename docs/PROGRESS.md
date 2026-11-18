@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
 
 ## Current task
-Review ADRs 0001 to 0004 ([#2](https://github.com/RuqoomTech/Anqa/issues/2)), branch `phase0/adr-review`, [PR #10](https://github.com/RuqoomTech/Anqa/pull/10) open (stacked on #9), waiting for the owner's review.
+ADR 0006 build toolchain ([#3](https://github.com/RuqoomTech/Anqa/issues/3)), branch `phase0/adr-toolchain`, [PR #11](https://github.com/RuqoomTech/Anqa/pull/11) open (stacked on #10), waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -14,18 +14,19 @@ Review ADRs 0001 to 0004 ([#2](https://github.com/RuqoomTech/Anqa/issues/2)), br
 | 2026-11-18 | Labels, milestones (Phases 0 to 3b) and Phase 0 issues #2 to #8 created on GitHub | none (GitHub only) |
 | 2026-11-18 | Workflow rules, PROGRESS.md, PR and issue templates (#1) | [#9](https://github.com/RuqoomTech/Anqa/pull/9) (open) |
 | 2026-11-18 | ADRs 0001 to 0004 marked Accepted; x18 rule added to 0004 (#2) | [#10](https://github.com/RuqoomTech/Anqa/pull/10) (open) |
+| 2026-11-18 | ADR 0006 build toolchain, with the build-only tool rule (#3) | [#11](https://github.com/RuqoomTech/Anqa/pull/11) (open) |
 
 ## Next up
 Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one PR.
-1. [#3](https://github.com/RuqoomTech/Anqa/issues/3) ADR 0006: build toolchain and licenses (`phase0/adr-toolchain`)
-2. [#4](https://github.com/RuqoomTech/Anqa/issues/4) CMake presets linux-debug and android-arm64 (`phase0/cmake-presets`)
-3. [#5](https://github.com/RuqoomTech/Anqa/issues/5) Empty Gradle launcher module (`phase0/gradle-launcher`)
-4. [#6](https://github.com/RuqoomTech/Anqa/issues/6) License audit tool (`phase0/license-audit`)
-5. [#7](https://github.com/RuqoomTech/Anqa/issues/7) CI: host build, tests and license audit (`phase0/ci-host`)
-6. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
+1. [#4](https://github.com/RuqoomTech/Anqa/issues/4) CMake presets linux-debug and android-arm64 (`phase0/cmake-presets`)
+2. [#5](https://github.com/RuqoomTech/Anqa/issues/5) Empty Gradle launcher module (`phase0/gradle-launcher`)
+3. [#6](https://github.com/RuqoomTech/Anqa/issues/6) License audit tool (`phase0/license-audit`)
+4. [#7](https://github.com/RuqoomTech/Anqa/issues/7) CI: host build, tests and license audit (`phase0/ci-host`)
+5. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
 
 ## Blockers
-- PR #9 must merge before PR #10 (stacked). Both wait for the owner's review.
+- PRs are stacked: merge #9, then #10, then #11. All wait for the owner's review.
+- Build code (#4 onward) starts only after ADR 0006 (#11) is merged.
 
 ## Notes for the next session
 - ADR 0006 (toolchain) must merge before any build code (CLAUDE.md: dependency needs an ADR first).
