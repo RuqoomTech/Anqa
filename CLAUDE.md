@@ -5,6 +5,17 @@ Xbox 360, PS1, PS2, PS3) natively via static recompilation. Recompiled game
 code ships in game packs; every user supplies their own dump for all game assets.
 
 Full plan: docs/PLAN.md. Architecture: docs/architecture.md. Decisions: docs/decisions/.
+Progress: docs/PROGRESS.md.
+
+## Project facts
+- Company: RuqoomTech
+- Android package name: com.ruqoomtech.anqa
+- Repo: github.com/RuqoomTech/Anqa (private)
+
+## Session routine
+- Every session starts by reading docs/PROGRESS.md.
+- Every session ends by updating docs/PROGRESS.md (current task, done, next up,
+  blockers, notes for the next session).
 
 ## Hard rules
 - NEVER copy, paste, port or translate code from GPL, LGPL or noncommercial
@@ -38,7 +49,12 @@ recompilers/<console>/ | manifests/ | tools/ | docs/decisions/ | branding/ | tes
 - License audit:  python3 tools/license_audit/run.py
 - Install:        adb install -r launcher/build/outputs/apk/debug/launcher-debug.apk
 
-## How to work
-1. Plan mode first. List files to touch and tests to add. No code until the plan is approved.
-2. One task per branch. Run build, tests and license audit before saying a task is done.
-3. A plan that adds a dependency without an ADR is rejected.
+## Workflow
+- One issue = one branch = one pull request. Branch names: phase0/<short-name>
+  (phase1/, phase2/ ... in later phases). Link the issue in the PR ("Closes #N").
+- Commit messages follow Conventional Commits: feat:, fix:, chore:, docs:, ci:, test:.
+- Plan first: list files to touch and tests to add, wait for the owner's approval,
+  then implement. No code before the plan is approved.
+- A plan that adds a dependency without an ADR is rejected.
+- Run build, tests and license audit before saying a task is done.
+- Never merge with failing CI. The owner merges pull requests; Claude never merges.
