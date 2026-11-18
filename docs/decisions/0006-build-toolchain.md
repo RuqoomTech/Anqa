@@ -31,6 +31,7 @@ license outside the ADR 0001 list if all of the following hold:
 - none of its code is linked into, bundled with, or shipped in anything we distribute;
 - its output carries no license obligation of its own;
 - its own source is not vendored into this repo.
+
 The JDK, Python, the Android SDK and the NDK package meet this rule. Everything that ships
 (libc++, Kotlin stdlib, our own code) stays on the ADR 0001 list.
 
