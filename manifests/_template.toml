@@ -1,0 +1,25 @@
+# One manifest per supported game release. Copy to manifests/<id>.toml.
+# Contains no game data. Hashes pin the exact supported releases.
+
+id         = "burnout3-ntsc-u"          # lowercase, release-specific
+platform   = "xbox"                     # xbox | x360 | ps1 | ps2 | ps3
+title      = "Burnout 3: Takedown"
+region     = "NTSC-U"
+module_abi = 1
+public     = false                      # false = internal only, hidden from the catalog
+
+[[dump]]
+format = "xiso"                         # xiso | iso | cue | chd
+sha256 = "<from tools/hash_dump.py>"
+size   = 0                              # bytes
+
+[requirements]
+min_ram_gb = 6
+vulkan     = "1.1"
+
+[controls]
+touch_layout = "controls/burnout3-touch.json"
+pad_mapping  = "controls/burnout3-pad.json"
+
+[patches]
+files = []

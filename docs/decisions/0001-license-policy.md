@@ -1,0 +1,27 @@
+# 0001: License policy
+
+- Status: Proposed
+- Date: 2026-11-18
+
+## Context
+Anqa is closed source and will be monetized with ads and paid ad removal. GPL and LGPL
+code would force us to publish source; noncommercial licenses forbid our model.
+
+## Decision
+- Allowed: MIT, BSD (2- and 3-clause), zlib, Apache-2.0 (including LLVM exception).
+- Forbidden in any shipped or build-linked code: GPL, LGPL, AGPL, PolyForm Noncommercial,
+  CC-NC, and anything unlicensed or unclear.
+- Clean room: no copying, porting or translating code from forbidden projects. Work from
+  hardware documentation.
+- Every new dependency gets an ADR naming its license before it is merged.
+- CI runs tools/license_audit and fails on a forbidden license.
+
+## Known cases
+- xboxrecomp: MIT, except src/apu/ and src/nv2a/nv2a_regs.h (LGPL-2.1, from xemu).
+  We never build or copy those files; we write replacements.
+- XenonRecomp, XenosRecomp: MIT. Allowed.
+- PSXRecomp (PolyForm NC), PS2Recomp (GPL-3.0), RPCS3 forks (GPL-2.0): forbidden.
+- ReXGlue: license unconfirmed; forbidden until checked.
+
+## Consequences
+We write our own PS1, PS2 and PS3 recompilers and runtimes, and our own Xbox 360 runtime.

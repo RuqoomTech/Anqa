@@ -1,0 +1,37 @@
+# Game data, firmware and generated code never enter this repo
+games-private/
+*.iso
+*.xiso
+*.bin
+*.cue
+*.chd
+*.xbe
+*.xex
+*.pkg
+*.pup
+*.img
+*.mdf
+*.mds
+
+# Build output
+build/
+out/
+.cxx/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.so
+
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+*.keystore
+*.jks
+sentry.properties
