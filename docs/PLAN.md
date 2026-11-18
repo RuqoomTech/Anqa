@@ -60,7 +60,7 @@ Review after Phase 1.
 - [ ] Monorepo skeleton (already started by this kit), CMake presets `linux-debug` and `android-arm64`, Gradle project
 - [ ] GitHub Actions: host build, Android build, tests, license audit
 - [ ] `tools/license_audit`: scans submodules and dependencies, fails on GPL, LGPL, AGPL and noncommercial licenses
-- [ ] Review ADRs 0001 to 0005 and mark them Accepted
+- [x] Review ADRs 0001 to 0005 and mark them Accepted
 
 Prompt:
 ```
