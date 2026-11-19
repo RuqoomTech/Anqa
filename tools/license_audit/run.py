@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""License audit for Anqa (ADR 0001).
+
+Scans every git submodule path and every directory under third_party/. Fails when any
+dependency contains GPL, LGPL, AGPL or noncommercial licensed files, or has no license we
+recognise as MIT, BSD, zlib or Apache-2.0.
+
+Usage: python3 tools/license_audit/run.py [--root REPO_ROOT]
+Exit code 0 = pass, 1 = fail.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ALLOWED_SPDX = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Apache-2.0"}
+ALLOWED_EXCEPTIONS = {"LLVM-exception"}
+
+# Order matters: AGPL and LGPL texts also mention the GPL.
+FORBIDDEN_TEXT = [
+    ("AGPL", re.compile(r"GNU\s+AFFERO\s+GENERAL\s+PUBLIC\s+LICENSE", re.I)),
+    ("LGPL", re.compile(r"GNU\s+(LESSER|LIBRARY)\s+GENERAL\s+PUBLIC\s+LICENSE", re.I)),
+    ("GPL", re.compile(r"GNU\s+GENERAL\s+PUBLIC\s+LICENSE", re.I)),
+    ("PolyForm-Noncommercial", re.compile(r"PolyForm\s+Noncommercial", re.I)),
+    ("CC-NC", re.compile(r"Creative\s+Commons.{0,200}?Non-?Commercial|\bCC[\s-]BY(-SA)?-NC\b", re.I | re.S)),
+]
+ALLOWED_TEXT = [
+    ("Apache-2.0", re.compile(r"Apache\s+License.{0,40}?Version\s+2\.0", re.I | re.S)),
+    ("MIT", re.compile(r"Permission\s+is\s+hereby\s+granted,\s+free\s+of\s+charge", re.I)),
+    ("BSD", re.compile(r"Redistribution\s+and\s+use\s+in\s+source\s+and\s+binary\s+forms", re.I)),
+    ("Zlib", re.compile(r"Permission\s+is\s+granted\s+to\s+anyone\s+to\s+use\s+this\s+software\s+for\s+any\s+purpose", re.I)),
+]
+
+LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|UNLICENSE)([.\-_].*)?$", re.I)
+SPDX_TAG = re.compile(r"SPDX-License-Identifier:\s*([A-Za-z0-9.+\-() ]+)")
+HEAD_BYTES = 4096
+LICENSE_BYTES = 65536
+
+
+def dependency_dirs(root: Path) -> list[Path]:
+    """Submodule paths from .gitmodules plus each directory directly under third_party/."""
+    dirs: list[Path] = []
+    gitmodules = root / ".gitmodules"
+    if gitmodules.is_file():
+        for line in gitmodules.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"\s*path\s*=\s*(.+?)\s*$", line)
+            if m:
+                dirs.append(root / m.group(1))
+    third_party = root / "third_party"
+    if third_party.is_dir():
+        dirs.extend(p for p in sorted(third_party.iterdir()) if p.is_dir())
+    # Resolve so relative_to() works when a Python mixes / and \ in Windows paths (MSYS2).
+    unique: list[Path] = []
+    for d in (d.resolve() for d in dirs):
+        if d not in unique:
+            unique.append(d)
+    return unique
+
+
+def classify_text(text: str) -> tuple[str, str | None]:
+    """Return ("forbidden"|"allowed"|"unknown", license name)."""
+    for name, pattern in FORBIDDEN_TEXT:
+        if pattern.search(text):
+            return "forbidden", name
+    for name, pattern in ALLOWED_TEXT:
+        if pattern.search(text):
+            return "allowed", name
+    return "unknown", None
+
+
+def classify_spdx(expression: str) -> bool:
+    """True if we can use the code under allowed licenses only.
+
+    SPDX grammar: OR binds loosest, then AND, then WITH; parentheses group.
+    OR passes if either side passes, AND only if both do. A malformed expression fails.
+    """
+    tokens = re.findall(r"\(|\)|[^\s()]+", expression)
+    pos = 0
+
+    def peek() -> str | None:
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take() -> str:
+        nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError("unexpected end")
+        pos += 1
+        return tokens[pos - 1]
+
+    def parse_or() -> bool:
+        result = parse_and()
+        while (peek() or "").upper() == "OR":
+            take()
+            right = parse_and()  # always parse the right side so syntax errors surface
+            result = result or right
+        return result
+
+    def parse_and() -> bool:
+        result = parse_term()
+        while (peek() or "").upper() == "AND":
+            take()
+            right = parse_term()
+            result = result and right
+        return result
+
+    def parse_term() -> bool:
+        token = take()
+        if token == "(":
+            result = parse_or()
+            if take() != ")":
+                raise ValueError("missing )")
+            return result
+        if token == ")" or token.upper() in ("AND", "OR", "WITH"):
+            raise ValueError(f"unexpected {token}")
+        ok = token in ALLOWED_SPDX
+        if (peek() or "").upper() == "WITH":
+            take()
+            ok = ok and take() in ALLOWED_EXCEPTIONS
+        return ok
+
+    try:
+        result = parse_or()
+        return result and pos == len(tokens)
+    except ValueError:
+        return False
+
+
+def read_head(path: Path, size: int) -> str:
+    try:
+        with path.open("rb") as f:
+            return f.read(size).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def audit_dependency(dep: Path, root: Path) -> tuple[list[str], list[str]]:
+    """Return (allowed license names found, problems)."""
+    found: list[str] = []
+    problems: list[str] = []
+    for path in sorted(dep.rglob("*")):
+        if ".git" in path.relative_to(dep).parts or not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        if LICENSE_FILE.match(path.name):
+            verdict, name = classify_text(read_head(path, LICENSE_BYTES))
+            if verdict == "forbidden":
+                problems.append(f"{rel}: {name} license text")
+            elif verdict == "allowed":
+                found.append(name)
+            else:
+                problems.append(f"{rel}: license file not recognised as MIT, BSD, zlib or Apache-2.0")
+        for m in SPDX_TAG.finditer(read_head(path, HEAD_BYTES)):
+            expression = m.group(1).strip(" -")  # drop comment tails like "-->"
+            if classify_spdx(expression):
+                found.append(expression)
+            else:
+                problems.append(f"{rel}: SPDX '{expression}' is not allowed")
+    if not found and not problems:
+        problems.append(f"{dep.relative_to(root).as_posix()}: no license found")
+    return sorted(set(found)), problems
+
+
+def audit(root: Path) -> tuple[list[str], list[str]]:
+    """Return (report lines, problems). An empty problems list means the audit passed."""
+    root = root.resolve()
+    report: list[str] = []
+    problems: list[str] = []
+    for dep in dependency_dirs(root):
+        name = dep.relative_to(root).as_posix()
+        if not dep.is_dir():
+            problems.append(f"{name}: listed in .gitmodules but not checked out")
+            continue
+        found, dep_problems = audit_dependency(dep, root)
+        problems.extend(dep_problems)
+        status = "FAIL" if dep_problems else "OK"
+        report.append(f"{status:4} {name} ({', '.join(found) or 'none'})")
+    return report, problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    args = parser.parse_args(argv)
+
+    report, problems = audit(args.root.resolve())
+    if not report and not problems:
+        print("license audit: no third-party dependencies found")
+    for line in report:
+        print(line)
+    for problem in problems:
+        print(f"PROBLEM: {problem}", file=sys.stderr)
+    print(f"license audit: {'FAILED' if problems else 'passed'}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
