@@ -71,22 +71,60 @@ def classify_text(text: str) -> tuple[str, str | None]:
 
 
 def classify_spdx(expression: str) -> bool:
-    """True if at least one OR alternative uses only allowed licenses.
+    """True if we can use the code under allowed licenses only.
 
-    shortcut: parentheses are dropped, so nested expressions like "(A OR B) AND C" are
-    read flat; upgrade to a real parser if a dependency ever uses one.
+    SPDX grammar: OR binds loosest, then AND, then WITH; parentheses group.
+    OR passes if either side passes, AND only if both do. A malformed expression fails.
     """
-    flat = expression.replace("(", " ").replace(")", " ")
-    for alternative in re.split(r"\s+OR\s+", flat.strip()):
-        terms = [t.strip() for t in re.split(r"\s+AND\s+", alternative) if t.strip()]
-        ok = bool(terms)
-        for term in terms:
-            parts = re.split(r"\s+WITH\s+", term)
-            if parts[0] not in ALLOWED_SPDX or any(e not in ALLOWED_EXCEPTIONS for e in parts[1:]):
-                ok = False
-        if ok:
-            return True
-    return False
+    tokens = re.findall(r"\(|\)|[^\s()]+", expression)
+    pos = 0
+
+    def peek() -> str | None:
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take() -> str:
+        nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError("unexpected end")
+        pos += 1
+        return tokens[pos - 1]
+
+    def parse_or() -> bool:
+        result = parse_and()
+        while (peek() or "").upper() == "OR":
+            take()
+            right = parse_and()  # always parse the right side so syntax errors surface
+            result = result or right
+        return result
+
+    def parse_and() -> bool:
+        result = parse_term()
+        while (peek() or "").upper() == "AND":
+            take()
+            right = parse_term()
+            result = result and right
+        return result
+
+    def parse_term() -> bool:
+        token = take()
+        if token == "(":
+            result = parse_or()
+            if take() != ")":
+                raise ValueError("missing )")
+            return result
+        if token == ")" or token.upper() in ("AND", "OR", "WITH"):
+            raise ValueError(f"unexpected {token}")
+        ok = token in ALLOWED_SPDX
+        if (peek() or "").upper() == "WITH":
+            take()
+            ok = ok and take() in ALLOWED_EXCEPTIONS
+        return ok
+
+    try:
+        result = parse_or()
+        return result and pos == len(tokens)
+    except ValueError:
+        return False
 
 
 def read_head(path: Path, size: int) -> str:

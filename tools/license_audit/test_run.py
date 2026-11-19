@@ -94,6 +94,27 @@ class AuditTest(unittest.TestCase):
         self.assertFalse(run.classify_spdx("CC-BY-NC-4.0"))
         self.assertFalse(run.classify_spdx("BSL-1.0"))
 
+    def test_spdx_grouping(self):
+        # Regression (Codex review on #14): GPL stays mandatory despite the allowed OR inside.
+        self.assertFalse(run.classify_spdx("GPL-2.0-only AND (MIT OR BSD-3-Clause)"))
+        self.assertFalse(run.classify_spdx("(MIT OR BSD-3-Clause) AND GPL-2.0-only"))
+        self.assertTrue(run.classify_spdx("(MIT OR GPL-2.0-only) AND Apache-2.0"))
+        self.assertTrue(run.classify_spdx("MIT AND (Zlib OR GPL-3.0-only)"))
+        # AND binds tighter than OR: this is MIT OR (GPL AND Zlib).
+        self.assertTrue(run.classify_spdx("MIT OR GPL-3.0-only AND Zlib"))
+        self.assertFalse(run.classify_spdx("GPL-3.0-only OR GPL-2.0-only AND MIT"))
+        self.assertTrue(run.classify_spdx("((Apache-2.0 WITH LLVM-exception))"))
+
+    def test_spdx_malformed_fails(self):
+        for expression in ["", "MIT AND", "(MIT", "MIT)", "OR MIT", "MIT WITH", "MIT GPL-2.0-only"]:
+            with self.subTest(expression=expression):
+                self.assertFalse(run.classify_spdx(expression))
+
+    def test_grouped_spdx_tag_in_dependency_fails(self):
+        self.write("third_party/dep/LICENSE", MIT)
+        self.write("third_party/dep/src/x.c", "// SPDX-License-Identifier: GPL-2.0-only AND (MIT OR BSD-3-Clause)\n")
+        self.assert_fails("SPDX 'GPL-2.0-only AND (MIT OR BSD-3-Clause)' is not allowed")
+
     def test_spdx_only_dependency_passes(self):
         self.write("third_party/tagged/lib.h", "/* SPDX-License-Identifier: Zlib */\n")
         self.assert_passes()
