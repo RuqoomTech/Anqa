@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-ADR 0008 Vulkan stack and CI test tools ([#22](https://github.com/RuqoomTech/Anqa/issues/22)), branch `phase1/adr-vulkan-ci`, [PR #49](https://github.com/RuqoomTech/Anqa/pull/49) open, waiting for the owner's review.
+ADR 0009 test frameworks ([#23](https://github.com/RuqoomTech/Anqa/issues/23)), branch `phase1/adr-test-frameworks`, PR open, waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -24,15 +24,15 @@ ADR 0008 Vulkan stack and CI test tools ([#22](https://github.com/RuqoomTech/Anq
 | 2026-11-19 | Phase 1 planned; issues #20 to #46 created on the Phase 1 milestone | none (GitHub only) |
 | 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (merged) |
 | 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47; excepted files never count as the dependency license (Codex review on #48) (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (merged) |
-| 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI; floating Ubuntu packages documented after Codex review (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (open) |
+| 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI; floating Ubuntu packages documented after Codex review (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (merged) |
+| 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests (#23) | (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #23 ADR 0009 test frameworks.
-2. #24 phal.h and rt_plugin.h, #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
-3. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
-4. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
-5. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
+1. #24 phal.h and rt_plugin.h, #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
+2. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
+3. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
+4. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
 
 ## Blockers
 - #25 onward needs WSL2 Ubuntu on the dev machine (owner installs; admin and reboot).
@@ -52,7 +52,7 @@ Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://gi
 - The license audit scans whole dependency trees, so xboxrecomp (Phase 2) will fail on `src/apu/` and `src/nv2a/nv2a_regs.h` until a never-built exclusion list is added to `run.py`.
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
-- JUnit is EPL: owner chose to allow it as test-only under the build-only rule, recorded in ADR 0009 (#23).
+- JUnit is EPL: allowed as test-only under the build-only rule (ADR 0009). #44 adds the first JVM test, the APK check for test classes and Gradle dependency verification.
 - SDL 3.4.20 audit run (2026-11-19) fails on: hidapi `LICENSE.txt`, `LICENSE-gpl3.txt`, `LICENSE-orig.txt`; `test/COPYING`; BSL-1.0 SPDX in `cmake/GetGitRevisionDescription.cmake(.in)`. All covered by ADR 0007. #33 adds the six entries to `tools/license_audit/exceptions.json` with the submodule (draft entries in the #21 PR description; they pass on a clone of 3.4.20).
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
