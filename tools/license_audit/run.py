@@ -209,26 +209,28 @@ def audit_dependency(dep: Path, root: Path, exceptions: dict[str, dict] | None =
         if ".git" in path.relative_to(dep).parts or not path.is_file():
             continue
         rel = path.relative_to(root).as_posix()
+        file_found: list[str] = []
         file_problems: list[str] = []
         if LICENSE_FILE.match(path.name):
             verdict, name = classify_text(read_head(path, LICENSE_BYTES))
             if verdict == "forbidden":
                 file_problems.append(f"{rel}: {name} license text")
             elif verdict == "allowed":
-                found.append(name)
+                file_found.append(name)
             else:
                 file_problems.append(f"{rel}: license file not recognised as MIT, BSD, zlib or Apache-2.0")
         for m in SPDX_TAG.finditer(read_head(path, HEAD_BYTES)):
             expression = m.group(1).strip(" -")  # drop comment tails like "-->"
             if classify_spdx(expression):
-                found.append(expression)
+                file_found.append(expression)
             else:
                 file_problems.append(f"{rel}: SPDX '{expression}' is not allowed")
+        # An excepted file never counts as the dependency's license (Codex review on #48).
         if file_problems and rel in exceptions:
             excepted.add(rel)
         else:
+            found.extend(file_found)
             problems.extend(file_problems)
-    # An excepted file never counts as the dependency's license.
     if not found and not problems:
         problems.append(f"{dep.relative_to(root).as_posix()}: no license found")
     return sorted(set(found)), problems, excepted

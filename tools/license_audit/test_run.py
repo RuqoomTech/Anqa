@@ -192,6 +192,12 @@ class AuditTest(unittest.TestCase):
         self.except_files(self.entry("third_party/dep/COPYING", license="public domain"))
         self.assert_fails("third_party/dep: no license found")
 
+    def test_excepted_file_allowed_text_is_not_the_dependency_license(self):
+        # Regression (Codex review on #48): MIT text plus a forbidden SPDX tag in one excepted file.
+        self.write("third_party/dep/LICENSE", MIT + "SPDX-License-Identifier: GPL-3.0-only\n")
+        self.except_files(self.entry("third_party/dep/LICENSE", license="MIT"))
+        self.assert_fails("third_party/dep: no license found")
+
     def test_exception_entry_needs_every_field(self):
         self.write("third_party/dep/LICENSE", GPL)
         for key in run.EXCEPTION_KEYS:

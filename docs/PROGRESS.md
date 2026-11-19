@@ -23,7 +23,7 @@ License audit reviewed exceptions ([#21](https://github.com/RuqoomTech/Anqa/issu
 | 2026-11-19 | Android CI workflow: pinned NDK, CMake android-arm64, APK build, apkanalyzer checks, APK artifact; Phase 0 boxes ticked in PLAN.md (#8) | [#19](https://github.com/RuqoomTech/Anqa/pull/19) (merged) |
 | 2026-11-19 | Phase 1 planned; issues #20 to #46 created on the Phase 1 milestone | none (GitHub only) |
 | 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (merged) |
-| 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47 (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (open) |
+| 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47; excepted files never count as the dependency license (Codex review on #48) (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
