@@ -25,12 +25,14 @@ Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one P
 4. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
 
 ## Blockers
-- #5 (Gradle launcher) can't be built locally: no JDK or Android SDK on the dev machine. Either install Android Studio or let #8's CI be the first real build.
+- None.
 
 ## Notes for the next session
-- The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3. WSL is not installed. No JDK, Android SDK or NDK.
+- The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3. WSL is not installed.
+- Installed 2026-11-19 (owner approved, Android SDK License accepted): Temurin JDK 17.0.21; Android SDK at `%LOCALAPPDATA%\Android\Sdk` with cmdline-tools 23.0, platform-tools, `platforms;android-36`, `build-tools;37.0.0`, NDK 30.0.16248370. User env vars JAVA_HOME, ANDROID_HOME, ANDROID_NDK_HOME are set (open a new shell to pick them up).
+- cmdline-tools 23 deprecates `sdkmanager`; use `android --sdk=<path> sdk install <pkg/version>` (paths use `/`, e.g. `ndk/30.0.16248370`).
 - The `linux-debug` preset has no host condition on purpose: it builds and tests on this Windows box with MSYS2 Clang. Real Linux runs in CI (#7).
-- `android-arm64` has never been built; first build is in CI (#8).
+- `android-arm64` builds locally (arm64 ELF for Android 29, NDK r30).
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL, which is not on the allowed list. Phase 0 has no JVM unit tests; decide before Phase 1.
 - xboxrecomp's LGPL files will trip the license audit in Phase 2. Add an exclusion list for never-built paths then.
