@@ -61,13 +61,21 @@ typedef struct rt_plugin {
 #define RT_GET_PLUGIN_SYMBOL "rt_get_plugin"
 typedef const rt_plugin* (*rt_get_plugin_fn)(void);
 
+/* Size of the v1 struct, through `shutdown`. Fixed: members appended later don't change it,
+ * so a plugin built against an older header keeps passing rt_plugin_check. */
+#define RT_PLUGIN_V1_SIZE (offsetof(rt_plugin, shutdown) + sizeof(((rt_plugin*)0)->shutdown))
+
+/* True if the plugin's rt_plugin has `member`; use it for members after `shutdown`. */
+#define RT_HAS(p, member) \
+    (offsetof(rt_plugin, member) + sizeof(((rt_plugin*)0)->member) <= (p)->size)
+
 /* The loader's check: PHAL_OK, or PHAL_ERR_UNSUPPORTED for a different ABI version and
- * PHAL_ERR_INVALID for a missing field. */
+ * PHAL_ERR_INVALID for a missing v1 field. */
 static inline int rt_plugin_check(const rt_plugin* p)
 {
     if (!p) return PHAL_ERR_INVALID;
     if (p->abi_version != PHAL_ABI_VERSION) return PHAL_ERR_UNSUPPORTED;
-    if (p->size < sizeof(rt_plugin) || !p->platform_id || !p->init || !p->load ||
+    if (p->size < RT_PLUGIN_V1_SIZE || !p->platform_id || !p->init || !p->load ||
         !p->run_frame || !p->save_state || !p->load_state || !p->shutdown)
         return PHAL_ERR_INVALID;
     return PHAL_OK;

@@ -24,6 +24,7 @@ STATIC_ASSERT(sizeof(phal_pad) == 40, "phal_pad layout");
 STATIC_ASSERT(sizeof(rt_manifest) == 40, "rt_manifest layout");
 STATIC_ASSERT(sizeof(rt_plugin) == 64, "rt_plugin layout");
 STATIC_ASSERT(offsetof(rt_plugin, init) == 16, "rt_plugin header");
+STATIC_ASSERT(RT_PLUGIN_V1_SIZE == 64, "the v1 prefix never changes size");
 
 static int failures;
 #define CHECK(cond)                                                                \
@@ -212,6 +213,14 @@ int main(void)
     CHECK(rt_plugin_check(&bad) == PHAL_ERR_UNSUPPORTED);
     bad = *p; bad.size = (uint32_t)offsetof(rt_plugin, shutdown);
     CHECK(rt_plugin_check(&bad) == PHAL_ERR_INVALID);
+    /* Regression (Codex review on #51): the check uses the fixed v1 size, so a plugin
+     * reporting exactly v1 passes, and so does a newer, larger one. */
+    bad = *p; bad.size = (uint32_t)RT_PLUGIN_V1_SIZE;
+    CHECK(rt_plugin_check(&bad) == PHAL_OK && RT_HAS(&bad, shutdown));
+    bad = *p; bad.size = (uint32_t)RT_PLUGIN_V1_SIZE + 8;
+    CHECK(rt_plugin_check(&bad) == PHAL_OK);
+    bad = *p; bad.size = (uint32_t)offsetof(rt_plugin, shutdown);
+    CHECK(!RT_HAS(&bad, shutdown));
     bad = *p; bad.run_frame = NULL;
     CHECK(rt_plugin_check(&bad) == PHAL_ERR_INVALID);
     bad = *p; bad.platform_id = NULL;
