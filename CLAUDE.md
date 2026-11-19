@@ -57,4 +57,7 @@ recompilers/<console>/ | manifests/ | tools/ | docs/decisions/ | branding/ | tes
   then implement. No code before the plan is approved.
 - A plan that adds a dependency without an ADR is rejected.
 - Run build, tests and license audit before saying a task is done.
-- Never merge with failing CI. The owner merges pull requests; Claude never merges.
+- Never merge with failing CI. Claude merges a pull request only when the owner asks, and
+  only after: CI is green on the head commit, Codex's review of that commit is read, and
+  Claude has run `/code-review` on the PR and fixed what it found (owner decision,
+  2026-11-19). A fix pushed for a finding needs green CI again before the merge.
