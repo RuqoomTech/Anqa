@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-Local code review before every merge ([#52](https://github.com/RuqoomTech/Anqa/issues/52)), branch `phase1/review-rule`, PR open.
+Local code review before every merge ([#52](https://github.com/RuqoomTech/Anqa/issues/52)), branch `phase1/review-rule`, [PR #53](https://github.com/RuqoomTech/Anqa/pull/53) open.
 
 ## Done
 | Date | Task | PR |
@@ -27,7 +27,7 @@ Local code review before every merge ([#52](https://github.com/RuqoomTech/Anqa/i
 | 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI; floating Ubuntu packages documented after Codex review (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (merged) |
 | 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests; per-target test builds clarified after Codex review (#23) | [#50](https://github.com/RuqoomTech/Anqa/pull/50) (merged) |
 | 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev; loader check uses the fixed v1 size and `RT_HAS` after Codex review (#24) | [#51](https://github.com/RuqoomTech/Anqa/pull/51) (merged) |
-| 2026-11-19 | Merge rule in CLAUDE.md: `/code-review` on every PR before Claude merges it, on the owner's request (#52) | (open) |
+| 2026-11-19 | Merge rule in CLAUDE.md: `/code-review` on every PR before Claude merges it, on the owner's request (#52) | [#53](https://github.com/RuqoomTech/Anqa/pull/53) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
