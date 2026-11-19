@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,15 +40,37 @@ HEAD_BYTES = 4096
 LICENSE_BYTES = 65536
 
 
+class AuditError(Exception):
+    """The audit cannot tell what to scan; it must fail rather than pass."""
+
+
+def submodule_paths(gitmodules: Path) -> list[str]:
+    """Submodule paths as Git reads them (case-insensitive keys, quoting, comments)."""
+    try:
+        result = subprocess.run(
+            ["git", "config", "-z", "--file", str(gitmodules), "--get-regexp", r"^submodule\..*\.path$"],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+    except FileNotFoundError:
+        raise AuditError(".gitmodules: git is not installed, cannot read submodule paths")
+    if result.returncode == 1 and not result.stderr.strip():
+        return []  # valid file, no submodule paths
+    if result.returncode != 0:
+        raise AuditError(f".gitmodules: git cannot read it: {result.stderr.strip()}")
+    # -z output: "key\nvalue\0" per entry, so paths with spaces stay intact.
+    return [entry.split("\n", 1)[1] for entry in result.stdout.split("\0") if "\n" in entry]
+
+
 def dependency_dirs(root: Path) -> list[Path]:
     """Submodule paths from .gitmodules plus each directory directly under third_party/."""
     dirs: list[Path] = []
     gitmodules = root / ".gitmodules"
     if gitmodules.is_file():
-        for line in gitmodules.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.match(r"\s*path\s*=\s*(.+?)\s*$", line)
-            if m:
-                dirs.append(root / m.group(1))
+        for rel in submodule_paths(gitmodules):
+            path = (root / rel).resolve()
+            if not path.is_relative_to(root.resolve()):
+                raise AuditError(f".gitmodules: submodule path '{rel}' is outside the repo")
+            dirs.append(path)
     third_party = root / "third_party"
     if third_party.is_dir():
         dirs.extend(p for p in sorted(third_party.iterdir()) if p.is_dir())
@@ -167,7 +190,11 @@ def audit(root: Path) -> tuple[list[str], list[str]]:
     root = root.resolve()
     report: list[str] = []
     problems: list[str] = []
-    for dep in dependency_dirs(root):
+    try:
+        deps = dependency_dirs(root)
+    except AuditError as e:
+        return report, [str(e)]
+    for dep in deps:
         name = dep.relative_to(root).as_posix()
         if not dep.is_dir():
             problems.append(f"{name}: listed in .gitmodules but not checked out")

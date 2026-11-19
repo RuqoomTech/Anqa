@@ -124,6 +124,29 @@ class AuditTest(unittest.TestCase):
         self.write("external/ext/LICENSE", GPL)
         self.assert_fails("external/ext/LICENSE: GPL")
 
+    def test_gitmodules_key_case_is_ignored(self):
+        # Regression (Codex review on #14, issue #17): Git keys are case-insensitive.
+        self.write(".gitmodules", '[Submodule "ext"]\n\tPath = external/ext\n')
+        self.write("external/ext/LICENSE", GPL)
+        self.assert_fails("external/ext/LICENSE: GPL")
+
+    def test_gitmodules_quoted_path_with_spaces(self):
+        self.write(".gitmodules", '# comment\n[submodule "ext"]\n\tpath = "ext lib/dep" ; trailing comment\n')
+        self.write("ext lib/dep/LICENSE", GPL)
+        self.assert_fails("ext lib/dep/LICENSE: GPL")
+
+    def test_malformed_gitmodules_fails(self):
+        self.write(".gitmodules", '[submodule "broken"\n\tpath = x\n')
+        self.assert_fails(".gitmodules: git cannot read it")
+
+    def test_gitmodules_path_outside_repo_fails(self):
+        self.write(".gitmodules", '[submodule "escape"]\n\tpath = ../elsewhere\n')
+        self.assert_fails("outside the repo")
+
+    def test_gitmodules_without_paths_passes(self):
+        self.write(".gitmodules", '[submodule "x"]\n\turl = https://example.invalid/x\n')
+        self.assert_passes()
+
     def test_submodule_not_checked_out_fails(self):
         self.write(".gitmodules", '[submodule "gone"]\n\tpath = third_party/gone\n')
         self.assert_fails("not checked out")
