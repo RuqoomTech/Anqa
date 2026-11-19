@@ -11,3 +11,4 @@ Closes #
 - [ ] License audit passes (`python3 tools/license_audit/run.py`)
 - [ ] docs/PROGRESS.md updated
 - [ ] No game data, disc images, BIOS, firmware or generated game code committed
+- [ ] Before merge: Codex review read, `/code-review` run, every finding fixed or answered (CLAUDE.md Workflow)
