@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
 
 ## Current task
-CMake presets ([#4](https://github.com/RuqoomTech/Anqa/issues/4)), branch `phase0/cmake-presets`, [PR #12](https://github.com/RuqoomTech/Anqa/pull/12) open, waiting for the owner's review.
+Empty Gradle launcher ([#5](https://github.com/RuqoomTech/Anqa/issues/5)), branch `phase0/gradle-launcher`, [PR #13](https://github.com/RuqoomTech/Anqa/pull/13) open (stacked on #12), waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -16,13 +16,13 @@ CMake presets ([#4](https://github.com/RuqoomTech/Anqa/issues/4)), branch `phase
 | 2026-11-18 | ADRs 0001 to 0004 marked Accepted; x18 rule added to 0004 (#2) | [#10](https://github.com/RuqoomTech/Anqa/pull/10) (merged) |
 | 2026-11-18 | ADR 0006 build toolchain, with the build-only tool rule (#3) | [#11](https://github.com/RuqoomTech/Anqa/pull/11) (merged) |
 | 2026-11-19 | CMake presets linux-debug and android-arm64, C++20 smoke test (#4) | [#12](https://github.com/RuqoomTech/Anqa/pull/12) (open) |
+| 2026-11-19 | Gradle 9.9.1 wrapper, AGP 9.5.1, empty launcher com.ruqoomtech.anqa (#5) | [#13](https://github.com/RuqoomTech/Anqa/pull/13) (open) |
 
 ## Next up
 Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one PR.
-1. [#5](https://github.com/RuqoomTech/Anqa/issues/5) Empty Gradle launcher module (`phase0/gradle-launcher`)
-2. [#6](https://github.com/RuqoomTech/Anqa/issues/6) License audit tool (`phase0/license-audit`)
-3. [#7](https://github.com/RuqoomTech/Anqa/issues/7) CI: host build, tests and license audit (`phase0/ci-host`)
-4. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
+1. [#6](https://github.com/RuqoomTech/Anqa/issues/6) License audit tool (`phase0/license-audit`)
+2. [#7](https://github.com/RuqoomTech/Anqa/issues/7) CI: host build, tests and license audit (`phase0/ci-host`)
+3. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
 
 ## Blockers
 - None.
@@ -33,6 +33,10 @@ Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one P
 - cmdline-tools 23 deprecates `sdkmanager`; use `android --sdk=<path> sdk install <pkg/version>` (paths use `/`, e.g. `ndk/30.0.16248370`).
 - The `linux-debug` preset has no host condition on purpose: it builds and tests on this Windows box with MSYS2 Clang. Real Linux runs in CI (#7).
 - `android-arm64` builds locally (arm64 ELF for Android 29, NDK r30).
+- AGP 9.5.1 auto-installed `build-tools;36.0.0` (its default); 37.0.0 is unused for now.
+- AGP 9 compiles Kotlin itself: don't add the `org.jetbrains.kotlin.android` plugin. Kotlin compiles in-process (`gradle.properties`) because the Kotlin daemon can't connect on this box.
+- Run Gradle with `JAVA_HOME` and `ANDROID_HOME` set (new shells have them; older ones may not).
+- PR #13 should become the CI check in #8: `apkanalyzer manifest application-id` must print `com.ruqoomtech.anqa`.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL, which is not on the allowed list. Phase 0 has no JVM unit tests; decide before Phase 1.
 - xboxrecomp's LGPL files will trip the license audit in Phase 2. Add an exclusion list for never-built paths then.
