@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
 
 ## Current task
-CI host build, tests and license audit ([#7](https://github.com/RuqoomTech/Anqa/issues/7)), branch `phase0/ci-host`, [PR #15](https://github.com/RuqoomTech/Anqa/pull/15) open and green, waiting for the owner's review. Also open: [PR #18](https://github.com/RuqoomTech/Anqa/pull/18) (bug [#17](https://github.com/RuqoomTech/Anqa/issues/17), `.gitmodules` parsing in the license audit).
+License audit `.gitmodules` fix ([#17](https://github.com/RuqoomTech/Anqa/issues/17)), branch `phase0/audit-gitmodules`, [PR #18](https://github.com/RuqoomTech/Anqa/pull/18). Next: CI Android build ([#8](https://github.com/RuqoomTech/Anqa/issues/8)).
 
 ## Done
 | Date | Task | PR |
@@ -18,7 +18,7 @@ CI host build, tests and license audit ([#7](https://github.com/RuqoomTech/Anqa/
 | 2026-11-19 | CMake presets linux-debug and android-arm64, C++20 smoke test (#4) | [#12](https://github.com/RuqoomTech/Anqa/pull/12) (merged) |
 | 2026-11-19 | Gradle 9.9.1 wrapper, AGP 9.5.1, empty launcher com.ruqoomtech.anqa (#5); gradlew made executable after Codex review | [#13](https://github.com/RuqoomTech/Anqa/pull/13) (merged) |
 | 2026-11-19 | License audit tool, 16 unit tests, both under ctest (#6); SPDX grouping fixed after Codex review | [#14](https://github.com/RuqoomTech/Anqa/pull/14) (merged) |
-| 2026-11-19 | Host CI workflow: linux-debug build + ctest, license audit job; green. Gate proved by throwaway [#16](https://github.com/RuqoomTech/Anqa/pull/16) (red on fake GPL, closed) (#7) | [#15](https://github.com/RuqoomTech/Anqa/pull/15) (open) |
+| 2026-11-19 | Host CI workflow: linux-debug build + ctest, license audit job; green. Gate proved by throwaway [#16](https://github.com/RuqoomTech/Anqa/pull/16) (red on fake GPL, closed) (#7) | [#15](https://github.com/RuqoomTech/Anqa/pull/15) (merged) |
 | 2026-11-19 | License audit reads `.gitmodules` with `git config` (Codex finding on #14) (#17) | [#18](https://github.com/RuqoomTech/Anqa/pull/18) (open) |
 
 ## Next up
@@ -45,4 +45,3 @@ Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one P
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
 - Host CI on ubuntu-24.04 uses the image's CMake 3.31.6, Clang 18.1.3 and Ninja 1.13.2 (nothing installed).
-- PRs opened before #15 merges show no checks (the workflow isn't on `main` yet); #18 gets CI once #15 merges and #18 is updated.
