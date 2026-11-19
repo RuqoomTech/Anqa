@@ -1,4 +1,5 @@
 """Tests for run.py. Fixtures are built in a temp dir, so no GPL text is committed."""
+import json
 import subprocess
 import sys
 import tempfile
@@ -155,6 +156,87 @@ class AuditTest(unittest.TestCase):
         self.write("third_party/dep/LICENSE", MIT)
         self.write("third_party/dep/.git/COPYING", GPL)
         self.assert_passes()
+
+    def test_license_named_first_wins(self):
+        # Regression: the GPLv3 text mentions the AGPL in section 13 and was labelled AGPL.
+        affero = "\n  13. Use with the GNU Affero General Public License.\n"
+        self.assertEqual(run.classify_text(GPL + affero), ("forbidden", "GPL"))
+        self.assertEqual(run.classify_text(LGPL + "GNU General Public License\n"), ("forbidden", "LGPL"))
+        self.assertEqual(run.classify_text(AGPL + "GNU General Public License\n"), ("forbidden", "AGPL"))
+
+    # Reviewed exceptions (issue #21).
+    def except_files(self, *entries):
+        self.write("docs/decisions/0007-dep.md", "# 0007: dep\n")
+        self.write(run.EXCEPTIONS_FILE, json.dumps(list(entries)))
+
+    def entry(self, rel, **overrides):
+        return {"path": rel, "license": "BSD-3-Clause", "reason": "tri-licensed, we take BSD", "adr": "0007", **overrides}
+
+    def test_excepted_file_passes_and_is_reported(self):
+        self.write("third_party/dep/LICENSE", MIT)
+        self.write("third_party/dep/hid/LICENSE-gpl3.txt", GPL)
+        self.except_files(self.entry("third_party/dep/hid/LICENSE-gpl3.txt"))
+        report, problems = run.audit(self.root)
+        self.assertEqual(problems, [])
+        self.assertIn("EXCEPTED third_party/dep/hid/LICENSE-gpl3.txt (BSD-3-Clause, ADR 0007)", report)
+
+    def test_unlisted_gpl_file_still_fails(self):
+        self.write("third_party/dep/LICENSE", MIT)
+        self.write("third_party/dep/hid/LICENSE-gpl3.txt", GPL)
+        self.write("third_party/dep/other/COPYING", GPL)
+        self.except_files(self.entry("third_party/dep/hid/LICENSE-gpl3.txt"))
+        self.assertEqual(self.problems(), ["third_party/dep/other/COPYING: GPL license text"])
+
+    def test_excepted_file_is_not_the_dependency_license(self):
+        self.write("third_party/dep/COPYING", "Placed in the public domain.\n")
+        self.except_files(self.entry("third_party/dep/COPYING", license="public domain"))
+        self.assert_fails("third_party/dep: no license found")
+
+    def test_excepted_file_allowed_text_is_not_the_dependency_license(self):
+        # Regression (Codex review on #48): MIT text plus a forbidden SPDX tag in one excepted file.
+        self.write("third_party/dep/LICENSE", MIT + "SPDX-License-Identifier: GPL-3.0-only\n")
+        self.except_files(self.entry("third_party/dep/LICENSE", license="MIT"))
+        self.assert_fails("third_party/dep: no license found")
+
+    def test_exception_entry_needs_every_field(self):
+        self.write("third_party/dep/LICENSE", GPL)
+        for key in run.EXCEPTION_KEYS:
+            with self.subTest(key=key):
+                self.except_files(self.entry("third_party/dep/LICENSE", **{key: " "}))
+                self.assert_fails(f"entry 1: missing {key}")
+
+    def test_exception_adr_must_exist(self):
+        self.write("third_party/dep/LICENSE", GPL)
+        for adr in ["0099", "7", "../0007"]:
+            with self.subTest(adr=adr):
+                self.except_files(self.entry("third_party/dep/LICENSE", adr=adr))
+                self.assert_fails(f"ADR '{adr}' not found")
+
+    def test_exception_path_must_be_an_existing_repo_file(self):
+        self.write("third_party/dep/LICENSE", GPL)
+        for path in ["third_party/dep/GONE", "third_party/dep", "third_party/dep/../dep/LICENSE", "../outside"]:
+            with self.subTest(path=path):
+                self.except_files(self.entry(path))
+                self.assert_fails("is not a file in the repo")
+
+    def test_stale_exception_fails(self):
+        self.write("third_party/dep/LICENSE", MIT)
+        self.except_files(self.entry("third_party/dep/LICENSE"))
+        self.assert_fails("'third_party/dep/LICENSE' has no license problem to except")
+
+    def test_duplicate_exception_fails(self):
+        self.write("third_party/dep/LICENSE", GPL)
+        self.except_files(self.entry("third_party/dep/LICENSE"), self.entry("third_party/dep/LICENSE"))
+        self.assert_fails("listed twice")
+
+    def test_malformed_exceptions_file_fails(self):
+        for text, expected in [("[{", "cannot read it"), ("{}", "must be a JSON list"), ("[1]", "must be an object")]:
+            with self.subTest(text=text):
+                self.write(run.EXCEPTIONS_FILE, text)
+                self.assert_fails(expected)
+
+    def test_repo_exceptions_file_is_valid(self):
+        run.load_exceptions(HERE.parents[1])  # raises AuditError on a bad entry
 
     def test_cli_exit_codes(self):
         script = HERE / "run.py"

@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-ADR 0007 SDL3 ([#20](https://github.com/RuqoomTech/Anqa/issues/20)), branch `phase1/adr-sdl3`, [PR #47](https://github.com/RuqoomTech/Anqa/pull/47) open, waiting for the owner's review.
+License audit reviewed exceptions ([#21](https://github.com/RuqoomTech/Anqa/issues/21)), branch `phase1/audit-exceptions`, [PR #48](https://github.com/RuqoomTech/Anqa/pull/48) open, waiting for CI and the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -22,11 +22,12 @@ ADR 0007 SDL3 ([#20](https://github.com/RuqoomTech/Anqa/issues/20)), branch `pha
 | 2026-11-19 | License audit reads `.gitmodules` with `git config` (Codex finding on #14) (#17) | [#18](https://github.com/RuqoomTech/Anqa/pull/18) (merged) |
 | 2026-11-19 | Android CI workflow: pinned NDK, CMake android-arm64, APK build, apkanalyzer checks, APK artifact; Phase 0 boxes ticked in PLAN.md (#8) | [#19](https://github.com/RuqoomTech/Anqa/pull/19) (merged) |
 | 2026-11-19 | Phase 1 planned; issues #20 to #46 created on the Phase 1 milestone | none (GitHub only) |
-| 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (open) |
+| 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (merged) |
+| 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47; excepted files never count as the dependency license (Codex review on #48) (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #21 License audit reviewed exceptions list (entries from ADR 0007), #22 ADR 0008 Vulkan and CI tools, #23 ADR 0009 test frameworks.
+1. #22 ADR 0008 Vulkan and CI tools, #23 ADR 0009 test frameworks.
 2. #24 phal.h and rt_plugin.h, #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
 3. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
 4. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
@@ -51,8 +52,7 @@ Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://gi
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL: owner chose to allow it as test-only under the build-only rule, recorded in ADR 0009 (#23).
-- SDL 3.4.20 audit run (2026-11-19) fails on: hidapi `LICENSE.txt`, `LICENSE-gpl3.txt`, `LICENSE-orig.txt`; `test/COPYING`; BSL-1.0 SPDX in `cmake/GetGitRevisionDescription.cmake(.in)`. All covered by ADR 0007; #21 adds the exception entries.
-- The audit labels the full GPLv3 text "AGPL" (section 13 names the Affero license). Still blocked, wrong name; fix the classifier in #21.
+- SDL 3.4.20 audit run (2026-11-19) fails on: hidapi `LICENSE.txt`, `LICENSE-gpl3.txt`, `LICENSE-orig.txt`; `test/COPYING`; BSL-1.0 SPDX in `cmake/GetGitRevisionDescription.cmake(.in)`. All covered by ADR 0007. #33 adds the six entries to `tools/license_audit/exceptions.json` with the submodule (draft entries in the #21 PR description; they pass on a clone of 3.4.20).
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
 - Host CI on ubuntu-24.04 uses the image's CMake 3.31.6, Clang 18.1.3 and Ninja 1.13.2 (nothing installed).
