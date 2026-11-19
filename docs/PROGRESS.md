@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
 
 ## Current task
-License audit tool ([#6](https://github.com/RuqoomTech/Anqa/issues/6)), branch `phase0/license-audit`, [PR #14](https://github.com/RuqoomTech/Anqa/pull/14) open (stacked on #13, which is on #12), waiting for the owner's review.
+None in progress. Next: CI host build, tests and license audit ([#7](https://github.com/RuqoomTech/Anqa/issues/7)).
 
 ## Done
 | Date | Task | PR |
@@ -15,9 +15,9 @@ License audit tool ([#6](https://github.com/RuqoomTech/Anqa/issues/6)), branch `
 | 2026-11-18 | Workflow rules, PROGRESS.md, PR and issue templates (#1) | [#9](https://github.com/RuqoomTech/Anqa/pull/9) (merged) |
 | 2026-11-18 | ADRs 0001 to 0004 marked Accepted; x18 rule added to 0004 (#2) | [#10](https://github.com/RuqoomTech/Anqa/pull/10) (merged) |
 | 2026-11-18 | ADR 0006 build toolchain, with the build-only tool rule (#3) | [#11](https://github.com/RuqoomTech/Anqa/pull/11) (merged) |
-| 2026-11-19 | CMake presets linux-debug and android-arm64, C++20 smoke test (#4) | [#12](https://github.com/RuqoomTech/Anqa/pull/12) (open) |
-| 2026-11-19 | Gradle 9.9.1 wrapper, AGP 9.5.1, empty launcher com.ruqoomtech.anqa (#5) | [#13](https://github.com/RuqoomTech/Anqa/pull/13) (open) |
-| 2026-11-19 | License audit tool, 13 unit tests, both under ctest (#6) | [#14](https://github.com/RuqoomTech/Anqa/pull/14) (open) |
+| 2026-11-19 | CMake presets linux-debug and android-arm64, C++20 smoke test (#4) | [#12](https://github.com/RuqoomTech/Anqa/pull/12) (merged) |
+| 2026-11-19 | Gradle 9.9.1 wrapper, AGP 9.5.1, empty launcher com.ruqoomtech.anqa (#5); gradlew made executable after Codex review | [#13](https://github.com/RuqoomTech/Anqa/pull/13) (merged) |
+| 2026-11-19 | License audit tool, 16 unit tests, both under ctest (#6); SPDX grouping fixed after Codex review | [#14](https://github.com/RuqoomTech/Anqa/pull/14) (merged) |
 
 ## Next up
 Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one PR.
@@ -41,3 +41,5 @@ Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one P
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL, which is not on the allowed list. Phase 0 has no JVM unit tests; decide before Phase 1.
+- Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
+- Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
