@@ -18,6 +18,7 @@ build/
 out/
 .cxx/
 .gradle/
+.kotlin/
 local.properties
 *.apk
 *.aab
