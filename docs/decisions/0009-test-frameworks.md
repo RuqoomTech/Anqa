@@ -19,7 +19,9 @@ requires an ADR for every new dependency. JUnit is EPL, which is not on the allo
   returns the exit code (non-zero if any check failed).
 - Death tests (guard page overflow, issue #28) `fork()`, run the crashing code in the
   child, and check with `waitpid` that the child died from the expected signal.
-- The same test binaries run under qemu in CI and on the phone over `adb` (ADR 0008).
+- The same test sources are built once per target: x86-64 Linux (`linux-debug`), aarch64
+  glibc for qemu in CI (ADR 0008), and the NDK `android-arm64` build pushed to the phone
+  over `adb`. The binaries differ (glibc versus bionic); the tests and their results don't.
 - GoogleTest (BSD-3-Clause) would also be allowed. We don't need its features yet, and a
   header of under 100 lines builds the same everywhere. If check.h grows past that, revisit.
 
