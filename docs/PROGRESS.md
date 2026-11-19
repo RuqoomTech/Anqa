@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-ADR 0007 SDL3 ([#20](https://github.com/RuqoomTech/Anqa/issues/20)), branch `phase1/adr-sdl3`, PR open, waiting for the owner's review.
+ADR 0007 SDL3 ([#20](https://github.com/RuqoomTech/Anqa/issues/20)), branch `phase1/adr-sdl3`, [PR #47](https://github.com/RuqoomTech/Anqa/pull/47) open, waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -22,7 +22,7 @@ ADR 0007 SDL3 ([#20](https://github.com/RuqoomTech/Anqa/issues/20)), branch `pha
 | 2026-11-19 | License audit reads `.gitmodules` with `git config` (Codex finding on #14) (#17) | [#18](https://github.com/RuqoomTech/Anqa/pull/18) (merged) |
 | 2026-11-19 | Android CI workflow: pinned NDK, CMake android-arm64, APK build, apkanalyzer checks, APK artifact; Phase 0 boxes ticked in PLAN.md (#8) | [#19](https://github.com/RuqoomTech/Anqa/pull/19) (merged) |
 | 2026-11-19 | Phase 1 planned; issues #20 to #46 created on the Phase 1 milestone | none (GitHub only) |
-| 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | (open) |
+| 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
