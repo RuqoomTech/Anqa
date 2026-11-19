@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-phal.h and rt_plugin.h, ABI v1 ([#24](https://github.com/RuqoomTech/Anqa/issues/24)), branch `phase1/phal-headers`, PR open, waiting for CI and the owner's API review.
+phal.h and rt_plugin.h, ABI v1 ([#24](https://github.com/RuqoomTech/Anqa/issues/24)), branch `phase1/phal-headers`, [PR #51](https://github.com/RuqoomTech/Anqa/pull/51) open, waiting for CI and the owner's API review.
 
 ## Done
 | Date | Task | PR |
@@ -26,7 +26,7 @@ phal.h and rt_plugin.h, ABI v1 ([#24](https://github.com/RuqoomTech/Anqa/issues/
 | 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47; excepted files never count as the dependency license (Codex review on #48) (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (merged) |
 | 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI; floating Ubuntu packages documented after Codex review (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (merged) |
 | 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests; per-target test builds clarified after Codex review (#23) | [#50](https://github.com/RuqoomTech/Anqa/pull/50) (merged) |
-| 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev (#24) | (open) |
+| 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev (#24) | [#51](https://github.com/RuqoomTech/Anqa/pull/51) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
