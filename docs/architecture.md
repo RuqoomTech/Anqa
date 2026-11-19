@@ -14,23 +14,18 @@ the launcher.
 
 ## Runtime plugin interface (stable C ABI)
 
-```c
-typedef struct phal_api phal_api;        // video, audio, input, files, threads
-typedef struct rt_manifest rt_manifest;  // parsed game manifest
+The ABI (version 1) is defined in two headers, which are the reference:
 
-typedef struct {
-  uint32_t    abi_version;
-  const char* platform_id;               // "xbox", "x360", "ps1", "ps2", "ps3"
-  int  (*init)(const phal_api* host);
-  int  (*load)(const rt_manifest* m, const char* module_path);
-  int  (*run_frame)(void);
-  int  (*save_state)(void* buf, size_t* size);
-  int  (*load_state)(const void* buf, size_t size);
-  void (*shutdown)(void);
-} rt_plugin;
+- [`host/include/rt_plugin.h`](../host/include/rt_plugin.h): every runtime `.so` exports
+  `const rt_plugin* rt_get_plugin(void)`. The host calls `init`, `load`, `run_frame` once
+  per frame, `save_state` / `load_state` between frames, and `shutdown`.
+- [`host/include/phal.h`](../host/include/phal.h): the `phal_api` table the host passes to
+  `init`: logging, time, files (by root: data, imports, saves, cache), threads with core
+  hints, fibers, Vulkan (the plugin renders into a host-owned frame image; the host
+  presents), audio (float32 push) and input (virtual pads with positional button names).
 
-rt_plugin* rt_get_plugin(void);          // exported by every runtime .so
-```
+Both start with `abi_version` and `size`. The loader refuses a different `abi_version`.
+New members are appended without a version bump; a plugin checks for them with `PHAL_HAS`.
 
 The loader loads a runtime or game module from any path and never assumes where it came
 from: bundled in the APK, Play Feature Delivery, or on-device generation.

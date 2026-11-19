@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-ADR 0009 test frameworks ([#23](https://github.com/RuqoomTech/Anqa/issues/23)), branch `phase1/adr-test-frameworks`, [PR #50](https://github.com/RuqoomTech/Anqa/pull/50) open, waiting for the owner's review.
+phal.h and rt_plugin.h, ABI v1 ([#24](https://github.com/RuqoomTech/Anqa/issues/24)), branch `phase1/phal-headers`, [PR #51](https://github.com/RuqoomTech/Anqa/pull/51) open, waiting for CI and the owner's API review.
 
 ## Done
 | Date | Task | PR |
@@ -25,11 +25,12 @@ ADR 0009 test frameworks ([#23](https://github.com/RuqoomTech/Anqa/issues/23)), 
 | 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (merged) |
 | 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47; excepted files never count as the dependency license (Codex review on #48) (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (merged) |
 | 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI; floating Ubuntu packages documented after Codex review (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (merged) |
-| 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests; per-target test builds clarified after Codex review (#23) | [#50](https://github.com/RuqoomTech/Anqa/pull/50) (open) |
+| 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests; per-target test builds clarified after Codex review (#23) | [#50](https://github.com/RuqoomTech/Anqa/pull/50) (merged) |
+| 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev; loader check uses the fixed v1 size and `RT_HAS` after Codex review (#24) | [#51](https://github.com/RuqoomTech/Anqa/pull/51) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #24 phal.h and rt_plugin.h, #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
+1. #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
 2. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
 3. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
 4. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
@@ -56,4 +57,6 @@ Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://gi
 - SDL 3.4.20 audit run (2026-11-19) fails on: hidapi `LICENSE.txt`, `LICENSE-gpl3.txt`, `LICENSE-orig.txt`; `test/COPYING`; BSL-1.0 SPDX in `cmake/GetGitRevisionDescription.cmake(.in)`. All covered by ADR 0007. #33 adds the six entries to `tools/license_audit/exceptions.json` with the submodule (draft entries in the #21 PR description; they pass on a clone of 3.4.20).
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
+- Local Vulkan headers: MSYS2 `mingw-w64-ucrt-x86_64-vulkan-headers` (installed 2026-11-19, header 357). NDK r30 has header 335, Ubuntu 24.04 has 1.3.275. phal.h uses Vulkan 1.1 types only.
+- ABI v1 rules live in the header comments of `phal.h`; the layout asserts in `host/tests/abi_test.c` fail on any accidental change.
 - Host CI on ubuntu-24.04 uses the image's CMake 3.31.6, Clang 18.1.3 and Ninja 1.13.2 (nothing installed).
