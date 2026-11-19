@@ -3,10 +3,10 @@
 Read this at the start of every session. Update it at the end of every session.
 
 ## Current phase
-Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete once [PR #19](https://github.com/RuqoomTech/Anqa/pull/19) merges.
+Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-CI Android build ([#8](https://github.com/RuqoomTech/Anqa/issues/8)), branch `phase0/ci-android`, [PR #19](https://github.com/RuqoomTech/Anqa/pull/19) open, waiting for CI and the owner's review.
+ADR 0007 SDL3 ([#20](https://github.com/RuqoomTech/Anqa/issues/20)), branch `phase1/adr-sdl3`, [PR #47](https://github.com/RuqoomTech/Anqa/pull/47) open, waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -20,14 +20,21 @@ CI Android build ([#8](https://github.com/RuqoomTech/Anqa/issues/8)), branch `ph
 | 2026-11-19 | License audit tool, 16 unit tests, both under ctest (#6); SPDX grouping fixed after Codex review | [#14](https://github.com/RuqoomTech/Anqa/pull/14) (merged) |
 | 2026-11-19 | Host CI workflow: linux-debug build + ctest, license audit job; green. Gate proved by throwaway [#16](https://github.com/RuqoomTech/Anqa/pull/16) (red on fake GPL, closed) (#7) | [#15](https://github.com/RuqoomTech/Anqa/pull/15) (merged) |
 | 2026-11-19 | License audit reads `.gitmodules` with `git config` (Codex finding on #14) (#17) | [#18](https://github.com/RuqoomTech/Anqa/pull/18) (merged) |
-| 2026-11-19 | Android CI workflow: pinned NDK, CMake android-arm64, APK build, apkanalyzer checks, APK artifact; Phase 0 boxes ticked in PLAN.md (#8) | [#19](https://github.com/RuqoomTech/Anqa/pull/19) (open) |
+| 2026-11-19 | Android CI workflow: pinned NDK, CMake android-arm64, APK build, apkanalyzer checks, APK artifact; Phase 0 boxes ticked in PLAN.md (#8) | [#19](https://github.com/RuqoomTech/Anqa/pull/19) (merged) |
+| 2026-11-19 | Phase 1 planned; issues #20 to #46 created on the Phase 1 milestone | none (GitHub only) |
+| 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (open) |
 
 ## Next up
-1. Plan Phase 1 (docs/PLAN.md "Phase 1: Host layer and launcher shell"): break it into half-day issues on the Phase 1 milestone, labels `phase-1` + type, branches `phase1/<short-name>`. Plan first, owner approves, then issues.
-2. Before Phase 1 code: ADRs for SDL3 (zlib) and any test framework (JUnit is EPL, not allowed).
+Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
+1. #21 License audit reviewed exceptions list (entries from ADR 0007), #22 ADR 0008 Vulkan and CI tools, #23 ADR 0009 test frameworks.
+2. #24 phal.h and rt_plugin.h, #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
+3. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
+4. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
+5. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
 
 ## Blockers
-- None.
+- #25 onward needs WSL2 Ubuntu on the dev machine (owner installs; admin and reboot).
+- #40 onward needs the S26 Ultra connected with USB debugging; #45 also needs a Bluetooth controller.
 
 ## Notes for the next session
 - The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3. WSL is not installed.
@@ -43,7 +50,9 @@ CI Android build ([#8](https://github.com/RuqoomTech/Anqa/issues/8)), branch `ph
 - The license audit scans whole dependency trees, so xboxrecomp (Phase 2) will fail on `src/apu/` and `src/nv2a/nv2a_regs.h` until a never-built exclusion list is added to `run.py`.
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
-- JUnit is EPL, which is not on the allowed list. Phase 0 has no JVM unit tests; decide before Phase 1.
+- JUnit is EPL: owner chose to allow it as test-only under the build-only rule, recorded in ADR 0009 (#23).
+- SDL 3.4.20 audit run (2026-11-19) fails on: hidapi `LICENSE.txt`, `LICENSE-gpl3.txt`, `LICENSE-orig.txt`; `test/COPYING`; BSL-1.0 SPDX in `cmake/GetGitRevisionDescription.cmake(.in)`. All covered by ADR 0007; #21 adds the exception entries.
+- The audit labels the full GPLv3 text "AGPL" (section 13 names the Affero license). Still blocked, wrong name; fix the classifier in #21.
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
 - Host CI on ubuntu-24.04 uses the image's CMake 3.31.6, Clang 18.1.3 and Ninja 1.13.2 (nothing installed).
