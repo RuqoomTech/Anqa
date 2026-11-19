@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
 
 ## Current task
-None in progress. Next: CMake presets ([#4](https://github.com/RuqoomTech/Anqa/issues/4)).
+CMake presets ([#4](https://github.com/RuqoomTech/Anqa/issues/4)), branch `phase0/cmake-presets`, [PR #12](https://github.com/RuqoomTech/Anqa/pull/12) open, waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -15,19 +15,22 @@ None in progress. Next: CMake presets ([#4](https://github.com/RuqoomTech/Anqa/i
 | 2026-11-18 | Workflow rules, PROGRESS.md, PR and issue templates (#1) | [#9](https://github.com/RuqoomTech/Anqa/pull/9) (merged) |
 | 2026-11-18 | ADRs 0001 to 0004 marked Accepted; x18 rule added to 0004 (#2) | [#10](https://github.com/RuqoomTech/Anqa/pull/10) (merged) |
 | 2026-11-18 | ADR 0006 build toolchain, with the build-only tool rule (#3) | [#11](https://github.com/RuqoomTech/Anqa/pull/11) (merged) |
+| 2026-11-19 | CMake presets linux-debug and android-arm64, C++20 smoke test (#4) | [#12](https://github.com/RuqoomTech/Anqa/pull/12) (open) |
 
 ## Next up
 Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one PR.
-1. [#4](https://github.com/RuqoomTech/Anqa/issues/4) CMake presets linux-debug and android-arm64 (`phase0/cmake-presets`)
-2. [#5](https://github.com/RuqoomTech/Anqa/issues/5) Empty Gradle launcher module (`phase0/gradle-launcher`)
-3. [#6](https://github.com/RuqoomTech/Anqa/issues/6) License audit tool (`phase0/license-audit`)
-4. [#7](https://github.com/RuqoomTech/Anqa/issues/7) CI: host build, tests and license audit (`phase0/ci-host`)
-5. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
+1. [#5](https://github.com/RuqoomTech/Anqa/issues/5) Empty Gradle launcher module (`phase0/gradle-launcher`)
+2. [#6](https://github.com/RuqoomTech/Anqa/issues/6) License audit tool (`phase0/license-audit`)
+3. [#7](https://github.com/RuqoomTech/Anqa/issues/7) CI: host build, tests and license audit (`phase0/ci-host`)
+4. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
 
 ## Blockers
-- None.
+- #5 (Gradle launcher) can't be built locally: no JDK or Android SDK on the dev machine. Either install Android Studio or let #8's CI be the first real build.
 
 ## Notes for the next session
-- The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang, Python 3 and WSL. No JDK, Android SDK or NDK yet: Android builds run in CI only until they are installed.
+- The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3. WSL is not installed. No JDK, Android SDK or NDK.
+- The `linux-debug` preset has no host condition on purpose: it builds and tests on this Windows box with MSYS2 Clang. Real Linux runs in CI (#7).
+- `android-arm64` has never been built; first build is in CI (#8).
+- Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL, which is not on the allowed list. Phase 0 has no JVM unit tests; decide before Phase 1.
 - xboxrecomp's LGPL files will trip the license audit in Phase 2. Add an exclusion list for never-built paths then.
