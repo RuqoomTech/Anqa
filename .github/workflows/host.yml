@@ -33,6 +33,12 @@ jobs:
           ninja --version
           clang++ --version | head -1
 
+      # Vulkan headers for phal.h (ADR 0008). The package version floats; print it.
+      - name: Install Vulkan headers
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libvulkan-dev
+          dpkg-query -W libvulkan-dev
+
       - name: Configure
         run: cmake --preset linux-debug
 
