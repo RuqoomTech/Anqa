@@ -19,6 +19,7 @@ out/
 .cxx/
 .gradle/
 .kotlin/
+__pycache__/
 local.properties
 *.apk
 *.aab

@@ -1,0 +1,127 @@
+"""Tests for run.py. Fixtures are built in a temp dir, so no GPL text is committed."""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import run
+
+HERE = Path(__file__).resolve().parent
+
+# Short identifying lines only; enough for the audit's patterns.
+MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\n"
+BSD = "Redistribution and use in source and binary forms, with or without modification,\n"
+ZLIB = "Permission is granted to anyone to use this software for any purpose,\n"
+APACHE = "                                 Apache License\n                           Version 2.0, January 2004\n"
+GPL = "                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n"
+LGPL = "                  GNU LESSER GENERAL PUBLIC LICENSE\n                       Version 2.1, February 1999\n"
+AGPL = "                    GNU AFFERO GENERAL PUBLIC LICENSE\n                       Version 3, 19 November 2007\n"
+POLYFORM_NC = "# PolyForm Noncommercial License 1.0.0\n"
+CC_NC = "Creative Commons Attribution-NonCommercial 4.0 International\n"
+
+
+class AuditTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def problems(self):
+        return run.audit(self.root)[1]
+
+    def assert_passes(self):
+        self.assertEqual(self.problems(), [])
+
+    def assert_fails(self, needle):
+        problems = self.problems()
+        self.assertTrue(problems, "expected the audit to fail")
+        self.assertTrue(any(needle in p for p in problems), problems)
+
+    def test_no_dependencies_passes(self):
+        self.write("third_party/.gitkeep", "")
+        self.assert_passes()
+
+    def test_allowed_licenses_pass(self):
+        for name, text in [("mit", MIT), ("bsd", BSD), ("zlib", ZLIB), ("apache", APACHE)]:
+            self.write(f"third_party/{name}/LICENSE", text)
+        self.write("third_party/copying/COPYING.txt", MIT)
+        self.assert_passes()
+
+    def test_forbidden_licenses_fail(self):
+        for name, text, expected in [
+            ("gpl", GPL, "GPL"), ("lgpl", LGPL, "LGPL"), ("agpl", AGPL, "AGPL"),
+            ("polyform", POLYFORM_NC, "PolyForm-Noncommercial"), ("ccnc", CC_NC, "CC-NC"),
+        ]:
+            with self.subTest(name=name):
+                self.write(f"third_party/{name}/LICENSE", text)
+                self.assert_fails(f"third_party/{name}/LICENSE: {expected} license text")
+
+    def test_missing_license_fails(self):
+        self.write("third_party/nolicense/src/main.c", "int main(void) { return 0; }\n")
+        self.assert_fails("third_party/nolicense: no license found")
+
+    def test_unrecognised_license_fails(self):
+        self.write("third_party/odd/LICENSE", "Do whatever you like, but ask first.\n")
+        self.assert_fails("not recognised")
+
+    def test_nested_lgpl_file_in_mit_dependency_fails(self):
+        # Like xboxrecomp: MIT at the top, LGPL files deeper in the tree.
+        self.write("third_party/mixed/LICENSE", MIT)
+        self.write("third_party/mixed/src/apu/apu.c", "// SPDX-License-Identifier: LGPL-2.1-or-later\n")
+        self.assert_fails("third_party/mixed/src/apu/apu.c: SPDX 'LGPL-2.1-or-later'")
+
+    def test_nested_gpl_license_file_fails(self):
+        self.write("third_party/mixed/LICENSE", MIT)
+        self.write("third_party/mixed/extras/COPYING", GPL)
+        self.assert_fails("third_party/mixed/extras/COPYING: GPL")
+
+    def test_spdx_expressions(self):
+        self.assertTrue(run.classify_spdx("MIT"))
+        self.assertTrue(run.classify_spdx("Apache-2.0 WITH LLVM-exception"))
+        self.assertTrue(run.classify_spdx("MIT OR GPL-2.0-only"))
+        self.assertTrue(run.classify_spdx("(BSD-3-Clause AND Zlib)"))
+        self.assertFalse(run.classify_spdx("GPL-2.0-or-later"))
+        self.assertFalse(run.classify_spdx("MIT AND GPL-3.0-only"))
+        self.assertFalse(run.classify_spdx("GPL-2.0-only WITH Classpath-exception-2.0"))
+        self.assertFalse(run.classify_spdx("CC-BY-NC-4.0"))
+        self.assertFalse(run.classify_spdx("BSL-1.0"))
+
+    def test_spdx_only_dependency_passes(self):
+        self.write("third_party/tagged/lib.h", "/* SPDX-License-Identifier: Zlib */\n")
+        self.assert_passes()
+
+    def test_gitmodules_paths_are_scanned(self):
+        self.write(".gitmodules", '[submodule "ext"]\n\tpath = external/ext\n\turl = https://example.invalid/ext\n')
+        self.write("external/ext/LICENSE", GPL)
+        self.assert_fails("external/ext/LICENSE: GPL")
+
+    def test_submodule_not_checked_out_fails(self):
+        self.write(".gitmodules", '[submodule "gone"]\n\tpath = third_party/gone\n')
+        self.assert_fails("not checked out")
+
+    def test_dot_git_is_ignored(self):
+        self.write("third_party/dep/LICENSE", MIT)
+        self.write("third_party/dep/.git/COPYING", GPL)
+        self.assert_passes()
+
+    def test_cli_exit_codes(self):
+        script = HERE / "run.py"
+        self.write("third_party/ok/LICENSE", MIT)
+        ok = subprocess.run([sys.executable, str(script), "--root", str(self.root)], capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.write("third_party/bad/LICENSE", GPL)
+        bad = subprocess.run([sys.executable, str(script), "--root", str(self.root)], capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+        self.assertIn("PROBLEM: third_party/bad/LICENSE: GPL", bad.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
