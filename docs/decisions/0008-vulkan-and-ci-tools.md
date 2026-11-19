@@ -33,8 +33,16 @@ allowed list.
 - **aarch64 tests:** built with `--target=aarch64-linux-gnu` and `-ffixed-x18`, so the
   compiler treats x18 as reserved the way Android does and the x18 test means the same
   thing. Bionic-specific behaviour is still checked on the S26 Ultra (issue #29).
-- Ubuntu packages come from the CI runner's Ubuntu release (24.04); their versions move only
-  when we change the runner image. The validation layer zip is pinned by version and hash.
+- Ubuntu packages come from the CI runner's Ubuntu release (24.04) and **float**: apt
+  updates and GitHub's image refreshes can change them without a change on our side. We
+  don't pin exact apt versions, because Ubuntu drops old revisions from its archive and the
+  install would break. Instead:
+  - CI prints the installed versions of these packages in every run;
+  - the golden hash test prints the Vulkan driver name and version (lavapipe reports its
+    Mesa version) when it fails;
+  - a golden hash is only re-recorded in its own reviewed PR that names the old and new
+    Mesa versions.
+- The validation layer zip is pinned by version and hash, so it never floats.
 
 ## License (for any new dependency)
 See the table. The one part that ships, the validation layer in debug APKs, is Apache-2.0,
