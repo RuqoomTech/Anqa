@@ -1,0 +1,65 @@
+name: android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: 30.0.16248370 # same NDK as the dev machine (docs/PROGRESS.md)
+
+jobs:
+  build:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Also validates the committed gradle-wrapper.jar against Gradle's published checksums.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Install pinned NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Native build (CMake android-arm64)
+        run: |
+          cmake --preset android-arm64
+          cmake --build --preset android-arm64
+          file build/android-arm64/host/host_smoke_test | tee /dev/stderr | grep -q "ARM aarch64"
+
+      - name: Launcher APK
+        run: ./gradlew :launcher:assembleDebug
+
+      - name: Check APK
+        run: |
+          apk=launcher/build/outputs/apk/debug/launcher-debug.apk
+          aa="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          check() { actual=$("$aa" "${@:2}" "$apk"); echo "$*: $actual"; [ "$actual" = "$1" ]; }
+          check com.ruqoomtech.anqa manifest application-id
+          check 29 manifest min-sdk
+          check 36 manifest target-sdk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-debug-apk
+          path: launcher/build/outputs/apk/debug/launcher-debug.apk
+          if-no-files-found: error
+          retention-days: 14
