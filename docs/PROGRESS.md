@@ -3,10 +3,10 @@
 Read this at the start of every session. Update it at the end of every session.
 
 ## Current phase
-Phase 0: Foundation ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1))
+Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete once [PR #19](https://github.com/RuqoomTech/Anqa/pull/19) merges.
 
 ## Current task
-License audit `.gitmodules` fix ([#17](https://github.com/RuqoomTech/Anqa/issues/17)), branch `phase0/audit-gitmodules`, [PR #18](https://github.com/RuqoomTech/Anqa/pull/18). Next: CI Android build ([#8](https://github.com/RuqoomTech/Anqa/issues/8)).
+CI Android build ([#8](https://github.com/RuqoomTech/Anqa/issues/8)), branch `phase0/ci-android`, [PR #19](https://github.com/RuqoomTech/Anqa/pull/19) open, waiting for CI and the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -19,11 +19,12 @@ License audit `.gitmodules` fix ([#17](https://github.com/RuqoomTech/Anqa/issues
 | 2026-11-19 | Gradle 9.9.1 wrapper, AGP 9.5.1, empty launcher com.ruqoomtech.anqa (#5); gradlew made executable after Codex review | [#13](https://github.com/RuqoomTech/Anqa/pull/13) (merged) |
 | 2026-11-19 | License audit tool, 16 unit tests, both under ctest (#6); SPDX grouping fixed after Codex review | [#14](https://github.com/RuqoomTech/Anqa/pull/14) (merged) |
 | 2026-11-19 | Host CI workflow: linux-debug build + ctest, license audit job; green. Gate proved by throwaway [#16](https://github.com/RuqoomTech/Anqa/pull/16) (red on fake GPL, closed) (#7) | [#15](https://github.com/RuqoomTech/Anqa/pull/15) (merged) |
-| 2026-11-19 | License audit reads `.gitmodules` with `git config` (Codex finding on #14) (#17) | [#18](https://github.com/RuqoomTech/Anqa/pull/18) (open) |
+| 2026-11-19 | License audit reads `.gitmodules` with `git config` (Codex finding on #14) (#17) | [#18](https://github.com/RuqoomTech/Anqa/pull/18) (merged) |
+| 2026-11-19 | Android CI workflow: pinned NDK, CMake android-arm64, APK build, apkanalyzer checks, APK artifact; Phase 0 boxes ticked in PLAN.md (#8) | [#19](https://github.com/RuqoomTech/Anqa/pull/19) (open) |
 
 ## Next up
-Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one PR.
-1. [#8](https://github.com/RuqoomTech/Anqa/issues/8) CI: Android build (`phase0/ci-android`)
+1. Plan Phase 1 (docs/PLAN.md "Phase 1: Host layer and launcher shell"): break it into half-day issues on the Phase 1 milestone, labels `phase-1` + type, branches `phase1/<short-name>`. Plan first, owner approves, then issues.
+2. Before Phase 1 code: ADRs for SDL3 (zlib) and any test framework (JUnit is EPL, not allowed).
 
 ## Blockers
 - None.
@@ -37,7 +38,8 @@ Phase 0, in order. Each is one issue, one `phase0/<short-name>` branch and one P
 - AGP 9.5.1 auto-installed `build-tools;36.0.0` (its default); 37.0.0 is unused for now.
 - AGP 9 compiles Kotlin itself: don't add the `org.jetbrains.kotlin.android` plugin. Kotlin compiles in-process (`gradle.properties`) because the Kotlin daemon can't connect on this box.
 - Run Gradle with `JAVA_HOME` and `ANDROID_HOME` set (new shells have them; older ones may not).
-- #8's CI should check the APK: `apkanalyzer manifest application-id` must print `com.ruqoomtech.anqa`.
+- CI: `host.yml` (Host build and tests, License audit) and `android.yml` (Android build). Actions are SHA-pinned; prefer releases at least two weeks old. The Android job uploads `launcher-debug-apk`.
+- `CLAUDE.md` still says "Claude never merges"; in practice the owner asks Claude to merge. Fix that line in a small docs PR when the owner agrees.
 - The license audit scans whole dependency trees, so xboxrecomp (Phase 2) will fail on `src/apu/` and `src/nv2a/nv2a_regs.h` until a never-built exclusion list is added to `run.py`.
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
