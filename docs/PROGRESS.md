@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-ADR 0008 Vulkan stack and CI test tools ([#22](https://github.com/RuqoomTech/Anqa/issues/22)), branch `phase1/adr-vulkan-ci`, PR open, waiting for the owner's review.
+ADR 0008 Vulkan stack and CI test tools ([#22](https://github.com/RuqoomTech/Anqa/issues/22)), branch `phase1/adr-vulkan-ci`, [PR #49](https://github.com/RuqoomTech/Anqa/pull/49) open, waiting for the owner's review.
 
 ## Done
 | Date | Task | PR |
@@ -24,7 +24,7 @@ ADR 0008 Vulkan stack and CI test tools ([#22](https://github.com/RuqoomTech/Anq
 | 2026-11-19 | Phase 1 planned; issues #20 to #46 created on the Phase 1 milestone | none (GitHub only) |
 | 2026-11-19 | ADR 0007: SDL3 release-3.4.20 as a pinned submodule, nested licenses listed (#20) | [#47](https://github.com/RuqoomTech/Anqa/pull/47) (merged) |
 | 2026-11-19 | License audit: reviewed exceptions list (`exceptions.json`), license named first wins (GPLv3 no longer labelled AGPL); ADR 0007 gets an explicit exception for public-domain and BSL-1.0 files after Codex review on #47; excepted files never count as the dependency license (Codex review on #48) (#21) | [#48](https://github.com/RuqoomTech/Anqa/pull/48) (merged) |
-| 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI (#22) | (open) |
+| 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
