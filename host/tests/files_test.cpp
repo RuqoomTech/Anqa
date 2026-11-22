@@ -126,7 +126,8 @@ void check_roots() {
 
 void check_read_write() {
     phal_file* f = nullptr;
-    CHECK_EQ(api->file_open(PHAL_ROOT_SAVES, "slot.sav", PHAL_OPEN_WRITE, &f), PHAL_OK);
+    CHECK_EQ(api->file_open(PHAL_ROOT_SAVES, "slot.sav", PHAL_OPEN_READ | PHAL_OPEN_WRITE, &f),
+             PHAL_OK);
     if (!f) return;
     CHECK_EQ(api->file_write_at(f, 0, "hello world", 11), 11);
     CHECK_EQ(api->file_write_at(f, 6, "WORLD", 5), 5);
@@ -155,6 +156,7 @@ void check_read_write() {
     if (f) {
         CHECK_EQ(api->file_size(f), 0);
         CHECK_EQ(api->file_write_at(f, 0, "saved", 5), 5);
+        CHECK_EQ(api->file_read_at(f, 0, buf, 5), PHAL_ERR_DENIED);  // write-only handle
         api->file_close(f);
     }
     CHECK_EQ(open_result(PHAL_ROOT_SAVES, "slot.sav", PHAL_OPEN_TRUNCATE), PHAL_ERR_INVALID);

@@ -62,7 +62,8 @@ extern "C" {
 #define PHAL_ROOT_CACHE   3 /* read-write: the host may clear it whenever no game runs */
 
 #define PHAL_OPEN_READ   1u /* open an existing file for reading */
-#define PHAL_OPEN_WRITE  2u /* open for writing, create if missing (not on read-only roots) */
+#define PHAL_OPEN_WRITE  2u /* open for writing, create if missing (not on read-only roots);
+                             * add PHAL_OPEN_READ to read through the same handle */
 #define PHAL_OPEN_TRUNCATE 4u /* with PHAL_OPEN_WRITE: cut the file to 0 bytes */
 
 typedef struct phal_file phal_file;

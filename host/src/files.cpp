@@ -19,6 +19,7 @@
 
 struct phal_file {
     int fd;
+    bool readable;
     bool writable;
 };
 
@@ -172,6 +173,7 @@ int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
     int r = root_fd(root, &rfd);
     if (r != PHAL_OK) return r;
     if ((r = check_path(path, false)) != PHAL_OK) return r;
+    const bool read = flags & PHAL_OPEN_READ;
     const bool write = flags & PHAL_OPEN_WRITE;
     if ((flags & ~(PHAL_OPEN_READ | PHAL_OPEN_WRITE | PHAL_OPEN_TRUNCATE)) ||
         !(flags & (PHAL_OPEN_READ | PHAL_OPEN_WRITE)) || ((flags & PHAL_OPEN_TRUNCATE) && !write))
@@ -182,7 +184,7 @@ int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
     const int dir = open_parent(rfd, path, false, name);
     if (dir < 0) return dir;
     // O_NONBLOCK so a FIFO can't block the open; it is refused just below.
-    const int oflags = (write ? O_RDWR | O_CREAT : O_RDONLY) |
+    const int oflags = (!write ? O_RDONLY : (read ? O_RDWR : O_WRONLY) | O_CREAT) |
                        ((flags & PHAL_OPEN_TRUNCATE) ? O_TRUNC : 0) | O_NOFOLLOW | O_CLOEXEC |
                        O_NONBLOCK;
     int fd;
@@ -205,7 +207,7 @@ int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
         return r;
     }
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-    phal_file* f = new (std::nothrow) phal_file{fd, write};
+    phal_file* f = new (std::nothrow) phal_file{fd, read, write};
     if (!f) {
         close(fd);
         return PHAL_ERR_NO_MEMORY;
@@ -216,6 +218,7 @@ int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
 
 int64_t file_read_at(phal_file* f, uint64_t offset, void* buf, uint64_t size) {
     if (!f || (!buf && size) || bad_range(offset, size)) return PHAL_ERR_INVALID;
+    if (!f->readable) return PHAL_ERR_DENIED;
     uint64_t done = 0;
     while (done < size) {
         const ssize_t n = pread(f->fd, static_cast<char*>(buf) + done,

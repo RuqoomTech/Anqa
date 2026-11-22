@@ -137,7 +137,7 @@ static int p_run_frame(void)
     phal_logf(host, PHAL_LOG_INFO, "frame %u at %llu ns", 0u, (unsigned long long)host->time_ns());
     host->sleep_ns(1);
 
-    CHECK(host->file_open(PHAL_ROOT_SAVES, "a.sav", PHAL_OPEN_WRITE | PHAL_OPEN_TRUNCATE, &file) == PHAL_OK);
+    CHECK(host->file_open(PHAL_ROOT_SAVES, "a.sav", PHAL_OPEN_READ | PHAL_OPEN_WRITE | PHAL_OPEN_TRUNCATE, &file) == PHAL_OK);
     CHECK(host->file_write_at(file, 0, &byte, 1) == 1);
     CHECK(host->file_read_at(file, 0, &byte, 1) == 1);
     CHECK(host->file_size(file) == 1);
