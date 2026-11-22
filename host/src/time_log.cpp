@@ -3,10 +3,9 @@
 #include "host_internal.h"
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdio>
-#include <cstring>
 #include <ctime>
-#include <string>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -45,18 +44,35 @@ void log(int32_t level, const char* message) {
     __android_log_write(kPriority[level], "anqa", message);
 #else
     static constexpr char kLetter[] = "DIWE";
-    // Keep one call on one line: embedded line breaks are written as \n and \r.
-    std::string line;
-    if (std::strpbrk(message, "\r\n")) {
-        for (const char* c = message; *c; ++c) {
-            if (*c == '\n') line += "\\n";
-            else if (*c == '\r') line += "\\r";
-            else line += *c;
+    // One line per call: line breaks are written as \n and \r. Built in a stack buffer (no
+    // allocation, nothing can throw back into a plugin) and written while holding the stream
+    // lock, so lines from different threads don't mix.
+    char buf[512];
+    std::size_t n = 0;
+    auto flush = [&] {
+        std::fwrite(buf, 1, n, stderr);
+        n = 0;
+    };
+    auto put = [&](char c) {
+        if (n == sizeof buf) flush();
+        buf[n++] = c;
+    };
+    flockfile(stderr);
+    put('[');
+    put(kLetter[level]);
+    put(']');
+    put(' ');
+    for (const char* c = message; *c; ++c) {
+        if (*c == '\n' || *c == '\r') {
+            put('\\');
+            put(*c == '\n' ? 'n' : 'r');
+        } else {
+            put(*c);
         }
-        message = line.c_str();
     }
-    // One call per line: stdio locks the stream, so lines from different threads don't mix.
-    std::fprintf(stderr, "[%c] %s\n", kLetter[level], message);
+    put('\n');
+    flush();
+    funlockfile(stderr);
 #endif
 }
 

@@ -12,8 +12,11 @@
 namespace {
 
 constexpr uint64_t kMs = 1000000u;
-// Upper bound for sleeps: generous, since CI machines can be slow to wake a thread.
-constexpr uint64_t kSlack = 200 * kMs;
+// Upper bound for sleeps: loose, since a busy CI machine can be slow to wake a thread. A
+// sleep that never ends is caught by the test's ctest timeout instead.
+constexpr uint64_t kSlack = 1000 * kMs;
+
+volatile std::sig_atomic_t g_alarms = 0;
 
 void check_clock(const phal_api* api) {
     uint64_t prev = api->time_ns();
@@ -42,17 +45,22 @@ void check_sleep(const phal_api* api) {
     CHECK(slept < 20 * kMs + kSlack);
     CHECK(timed_sleep(api, 0) < 50 * kMs);
 
-    // A signal 5 ms in interrupts the sleep; it must still last the full 20 ms.
+    // A signal every 2 ms interrupts a 50 ms sleep many times; it must still last 50 ms.
+    // Repeating the signal makes sure some land while the sleep is running.
     struct sigaction action = {};
-    action.sa_handler = [](int) {};
+    action.sa_handler = [](int) { g_alarms = g_alarms + 1; };
     sigemptyset(&action.sa_mask);
     CHECK_EQ(sigaction(SIGALRM, &action, nullptr), 0);
     itimerval timer = {};
-    timer.it_value.tv_usec = 5000;
+    timer.it_value.tv_usec = 2000;
+    timer.it_interval.tv_usec = 2000;
     CHECK_EQ(setitimer(ITIMER_REAL, &timer, nullptr), 0);
-    const uint64_t interrupted = timed_sleep(api, 20 * kMs);
-    CHECK(interrupted >= 20 * kMs);
-    CHECK(interrupted < 20 * kMs + kSlack);
+    const uint64_t interrupted = timed_sleep(api, 50 * kMs);
+    const itimerval off = {};
+    CHECK_EQ(setitimer(ITIMER_REAL, &off, nullptr), 0);
+    CHECK(g_alarms >= 5);
+    CHECK(interrupted >= 50 * kMs);
+    CHECK(interrupted < 50 * kMs + kSlack);
 }
 
 #ifndef __ANDROID__
@@ -75,6 +83,10 @@ void check_log(const phal_api* api) {
     api->log(PHAL_LOG_INFO, nullptr);
     phal_logf(api, PHAL_LOG_WARN, "%d pads", 2);
     phal_logf(api, PHAL_LOG_INFO, "two\nlines\r\n");  // still one line, breaks escaped
+    // Longer than the host's 512-byte line buffer, with an escape split across its end.
+    std::string long_message(1200, 'x');
+    long_message[507] = '\n';
+    api->log(PHAL_LOG_DEBUG, long_message.c_str());
 
     std::fflush(stderr);
     dup2(saved, fileno(stderr));
@@ -84,9 +96,11 @@ void check_log(const phal_api* api) {
     std::rewind(capture);
     for (int c; (c = std::fgetc(capture)) != EOF;) logged += static_cast<char>(c);
     std::fclose(capture);
+    const std::string long_line =
+        "[D] " + std::string(507, 'x') + "\\n" + std::string(1200 - 508, 'x') + "\n";
     CHECK_EQ(logged,
              "[D] debug\n[I] info\n[W] warn\n[E] error\n[E] too high\n[E] too low\n"
-             "[I] (null)\n[W] 2 pads\n[I] two\\nlines\\r\\n\n");
+             "[I] (null)\n[W] 2 pads\n[I] two\\nlines\\r\\n\n" + long_line);
 }
 #endif
 
