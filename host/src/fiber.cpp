@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include <sched.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -20,7 +19,7 @@ struct phal_fiber {
     void* sp;                   // saved stack pointer while the fiber isn't running
     void* map;                  // the mapping (guard page first), or nullptr for a thread fiber
     std::size_t map_size;
-    std::atomic<int> state;     // kIdle, kRunning or kLeaving
+    std::atomic<bool> running;  // set until its thread has fully switched off it
 };
 
 extern "C" {
@@ -38,12 +37,6 @@ constexpr std::size_t kDefaultStack = 256 * 1024;
 constexpr uint32_t kDefaultMxcsr = 0x1F80;
 constexpr uint16_t kDefaultFpuCw = 0x037F;
 
-// Fiber states. kLeaving: its thread is switching away but may still be on its stack; it
-// becomes kIdle once the next fiber runs (anqa_fiber_after_switch).
-constexpr int kIdle = 0;
-constexpr int kRunning = 1;
-constexpr int kLeaving = 2;
-
 thread_local phal_fiber* t_current = nullptr;
 thread_local phal_fiber* t_previous = nullptr;  // the fiber this thread just left
 
@@ -59,15 +52,10 @@ thread_local ThreadFiber t_thread;
     std::abort();
 }
 
-// Takes a fiber that isn't running for the caller: idle becomes running. Waits out kLeaving,
-// a fiber another thread is just switching off. A running fiber is misuse.
+// Marks a fiber running for the caller. Already running (on another thread, or not yet
+// switched off by its thread) is misuse.
 void claim(phal_fiber* f, const char* running_message) {
-    int expected = kIdle;
-    while (!f->state.compare_exchange_weak(expected, kRunning)) {
-        if (expected == kRunning) fatal(running_message);
-        if (expected == kLeaving) sched_yield();
-        expected = kIdle;
-    }
+    if (f->running.exchange(true)) fatal(running_message);
 }
 
 }  // namespace
@@ -75,7 +63,7 @@ void claim(phal_fiber* f, const char* running_message) {
 int fiber_from_thread(phal_fiber** out) {
     if (!out) return PHAL_ERR_INVALID;
     if (!t_thread.fiber) {
-        phal_fiber* f = new (std::nothrow) phal_fiber{nullptr, nullptr, 0, {kRunning}};
+        phal_fiber* f = new (std::nothrow) phal_fiber{nullptr, nullptr, 0, {true}};
         if (!f) {
             *out = nullptr;
             return PHAL_ERR_NO_MEMORY;
@@ -103,7 +91,7 @@ int fiber_create(std::size_t stack_size, phal_fiber_fn fn, void* user, phal_fibe
         munmap(map, map_size);
         return PHAL_ERR_NO_MEMORY;
     }
-    phal_fiber* f = new (std::nothrow) phal_fiber{nullptr, map, map_size, {kIdle}};
+    phal_fiber* f = new (std::nothrow) phal_fiber{nullptr, map, map_size, {false}};
     if (!f) {
         munmap(map, map_size);
         return PHAL_ERR_NO_MEMORY;
@@ -132,7 +120,6 @@ void fiber_switch(phal_fiber* to) {
     // A thread's own fiber holds that thread's original stack: only its thread may resume it.
     if (!to->map && to != t_thread.fiber) fatal("fiber_switch: another thread's own fiber");
     claim(to, "fiber_switch: that fiber is running on another thread");
-    from->state.store(kLeaving);
     t_previous = from;
     t_current = to;
     anqa_fiber_swap(&from->sp, to->sp);
@@ -164,7 +151,7 @@ void fiber_destroy(phal_fiber* f) {
 
 // Runs on the fiber just switched to: only now is the old one's stack free to resume.
 extern "C" __attribute__((noinline)) void anqa_fiber_after_switch() {
-    anqa::t_previous->state.store(anqa::kIdle);
+    anqa::t_previous->running.store(false);
     anqa::t_previous = nullptr;
 }
 

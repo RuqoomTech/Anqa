@@ -283,18 +283,36 @@ void check_destroy() {
 }
 
 // ---- Misuse and overflow: each in a child process that must die by a signal ----
-int child_signal(void (*body)()) {
+// Runs body in a child process and returns the signal that ended it (0 if none). With
+// `expect`, the child's stderr must contain it, or the result is -2: the right signal for the
+// wrong reason doesn't count.
+int child_signal(void (*body)(), const char* expect = nullptr) {
+    int err[2];
+    if (pipe(err) != 0) return -1;
     std::fflush(nullptr);
     const pid_t pid = fork();
     if (pid == 0) {
         const rlimit no_core = {0, 0};
         setrlimit(RLIMIT_CORE, &no_core);
+        dup2(err[1], STDERR_FILENO);
+        close(err[0]);
+        close(err[1]);
         alarm(10);  // a hang ends as SIGALRM, not the expected signal
         body();
         _exit(0);
     }
+    close(err[1]);
+    std::string text;
+    char buf[256];
+    ssize_t n;
+    while ((n = read(err[0], buf, sizeof buf)) > 0) text.append(buf, static_cast<std::size_t>(n));
+    close(err[0]);
     int status = 0;
     if (pid < 0 || waitpid(pid, &status, 0) != pid) return -1;
+    if (expect && text.find(expect) == std::string::npos) {
+        std::fprintf(stderr, "child stderr lacks \"%s\": %s\n", expect, text.c_str());
+        return -2;
+    }
     return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
 }
 
@@ -332,16 +350,16 @@ void check_death() {
     CHECK_EQ(child_signal([] {
         phal_fiber* f = nullptr;
         if (api->fiber_create(0, returns, nullptr, &f) == PHAL_OK) api->fiber_switch(f);
-    }), SIGABRT);
+    }, "fiber function returned"), SIGABRT);
     CHECK_EQ(child_signal([] {
         phal_fiber* f = nullptr;
         if (api->fiber_create(0, destroys_itself, nullptr, &f) == PHAL_OK) api->fiber_switch(f);
-    }), SIGABRT);
+    }, "fiber_destroy: the running fiber"), SIGABRT);
     CHECK_EQ(child_signal([] {
         phal_fiber* f = nullptr;
         if (api->fiber_create(0, destroys_thread_fiber, nullptr, &f) == PHAL_OK)
             api->fiber_switch(f);
-    }), SIGABRT);
+    }, "a thread's own fiber"), SIGABRT);
     CHECK_EQ(child_signal([] {  // another thread's own fiber
         static std::atomic<phal_fiber*> other{nullptr};
         std::thread t([] {
@@ -353,15 +371,15 @@ void check_death() {
         t.detach();
         while (!other) std::this_thread::yield();
         api->fiber_destroy(other);
-    }), SIGABRT);
-    CHECK_EQ(child_signal([] { api->fiber_switch(nullptr); }), SIGABRT);
+    }, "a thread's own fiber"), SIGABRT);
+    CHECK_EQ(child_signal([] { api->fiber_switch(nullptr); }, "NULL fiber"), SIGABRT);
     CHECK_EQ(child_signal([] {  // a fresh thread that never called fiber_from_thread
         std::thread t([] {
             phal_fiber* f = nullptr;
             if (api->fiber_create(0, bounce, nullptr, &f) == PHAL_OK) api->fiber_switch(f);
         });
         t.join();
-    }), SIGABRT);
+    }, "fiber_from_thread on this thread first"), SIGABRT);
     CHECK_EQ(child_signal([] {  // a fiber another thread is running
         std::thread t([] {
             phal_fiber* mine = nullptr;
@@ -373,7 +391,7 @@ void check_death() {
         t.detach();
         while (!g_published) std::this_thread::yield();
         api->fiber_switch(g_published);
-    }), SIGABRT);
+    }, "running on another thread"), SIGABRT);
     CHECK_EQ(child_signal([] {  // another thread's own fiber, suspended
         std::thread t([] {
             phal_fiber* mine = nullptr;
@@ -386,7 +404,7 @@ void check_death() {
         t.detach();
         while (!g_published) std::this_thread::yield();  // the thread has left its own fiber
         api->fiber_switch(g_other_home);
-    }), SIGABRT);
+    }, "another thread's own fiber"), SIGABRT);
 }
 
 // ---- A fiber suspended on one thread and resumed on another ----
@@ -431,6 +449,57 @@ void check_migration() {
     api->fiber_destroy(m.self);  // idle, so any thread may free it
 }
 
+// ---- Handoff: two threads take turns running one fiber, as a work-stealing scheduler
+// would. Each passes the turn on from its own fiber, once the shared one has switched away
+// (phal.h); the other thread may resume it at once ----
+struct Handoff {
+    phal_fiber* self = nullptr;
+    phal_fiber* home[2] = {nullptr, nullptr};
+    std::atomic<int> turn{0};
+    std::atomic<bool> done{false};
+    int runner = 0;
+    int runs = 0;
+};
+
+void handed(void* user) {
+    auto* h = static_cast<Handoff*>(user);
+    for (;;) {
+        ++h->runs;
+        api->fiber_switch(h->home[h->runner]);
+    }
+}
+
+void check_handoff() {
+    constexpr int kRuns = 20000;
+    Handoff h;
+    CHECK_EQ(api->fiber_create(0, handed, &h, &h.self), PHAL_OK);
+    if (!h.self) return;
+    std::thread threads[2];
+    for (int t = 0; t < 2; ++t) {
+        threads[t] = std::thread([&h, t] {
+            if (api->fiber_from_thread(&h.home[t]) != PHAL_OK) {
+                h.done = true;
+                return;
+            }
+            for (;;) {
+                while (h.turn != t && !h.done) std::this_thread::yield();
+                if (h.done) break;
+                if (h.runs >= kRuns) {
+                    h.done = true;
+                    break;
+                }
+                h.runner = t;
+                api->fiber_switch(h.self);
+                h.turn = 1 - t;  // the shared fiber is off this thread now
+            }
+            api->fiber_destroy(h.home[t]);
+        });
+    }
+    for (std::thread& th : threads) th.join();
+    CHECK_EQ(h.runs, kRuns);
+    api->fiber_destroy(h.self);
+}
+
 // ---- Two threads, each with its own fibers ----
 void check_threads() {
     bool ok[2] = {false, false};
@@ -467,6 +536,7 @@ int main() {
     check_death();
     check_threads();
     check_migration();
+    check_handoff();
 
     api->fiber_destroy(g_main);  // the main thread is a plain thread again
     CHECK(api->fiber_current() == nullptr);
