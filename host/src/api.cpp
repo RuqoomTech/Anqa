@@ -3,6 +3,9 @@
 // audio #36, input #37.
 #include "anqa_host.h"
 
+#include <algorithm>
+#include <cstring>
+
 namespace {
 
 constexpr int kUnsupported = PHAL_ERR_UNSUPPORTED;
@@ -10,6 +13,16 @@ constexpr int kUnsupported = PHAL_ERR_UNSUPPORTED;
 template <class T>
 int unsupported_out(T** out) {
     if (out) *out = nullptr;
+    return kUnsupported;
+}
+
+// Zeroes a sized output struct after its size field, up to the bytes the caller's version has.
+template <class T>
+int unsupported_sized(T* out) {
+    if (out && out->size > sizeof out->size) {
+        const std::size_t n = std::min<std::size_t>(out->size, sizeof(T));
+        std::memset(reinterpret_cast<char*>(out) + sizeof out->size, 0, n - sizeof out->size);
+    }
     return kUnsupported;
 }
 
@@ -39,7 +52,7 @@ void fiber_destroy_placeholder(phal_fiber*) {}
 
 const phal_vulkan* video_vulkan_placeholder() { return nullptr; }
 int video_configure_placeholder(uint32_t, uint32_t) { return kUnsupported; }
-int video_begin_frame_placeholder(phal_frame*) { return kUnsupported; }
+int video_begin_frame_placeholder(phal_frame* out) { return unsupported_sized(out); }
 int video_end_frame_placeholder(const VkCommandBuffer*, uint32_t) { return kUnsupported; }
 int video_queue_submit_placeholder(const VkSubmitInfo*, uint32_t, VkFence) { return kUnsupported; }
 
@@ -48,7 +61,7 @@ int audio_queue_placeholder(const float*, uint32_t) { return kUnsupported; }
 uint32_t audio_queued_frames_placeholder() { return 0; }
 void audio_close_placeholder() {}
 
-int input_pad_placeholder(uint32_t, phal_pad*) { return kUnsupported; }
+int input_pad_placeholder(uint32_t, phal_pad* out) { return unsupported_sized(out); }
 
 // Designated initializers must follow the struct order, so a misplaced entry fails to compile.
 constexpr phal_api kApi = {

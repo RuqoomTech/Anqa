@@ -36,6 +36,29 @@ int main() {
     CHECK_EQ(api->video_begin_frame(nullptr), PHAL_ERR_UNSUPPORTED);
     CHECK_EQ(api->audio_open(48000, 2), PHAL_ERR_UNSUPPORTED);
     CHECK_EQ(api->input_pad(0, nullptr), PHAL_ERR_UNSUPPORTED);
+
+    // Sized outputs: cleared after `size`, never past the caller's size.
+    phal_frame frame;
+    std::memset(&frame, 0xAB, sizeof frame);
+    frame.size = sizeof frame;
+    CHECK_EQ(api->video_begin_frame(&frame), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(frame.size, sizeof frame);
+    CHECK_EQ(frame.width, 0u);
+    CHECK_EQ(frame.index, 0u);
+    phal_pad pad;
+    std::memset(&pad, 0xAB, sizeof pad);
+    pad.size = sizeof pad;
+    CHECK_EQ(api->input_pad(0, &pad), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(pad.size, sizeof pad);
+    CHECK_EQ(pad.connected, 0u);
+    CHECK_EQ(pad.buttons, 0u);
+    CHECK(pad.axes[PHAL_AXIS_COUNT - 1] == 0.0f);
+    // An older, shorter caller struct: the bytes past its size are not the host's.
+    std::memset(&pad, 0xAB, sizeof pad);
+    pad.size = offsetof(phal_pad, buttons);
+    CHECK_EQ(api->input_pad(0, &pad), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(pad.source, 0u);
+    CHECK_EQ(pad.buttons, 0xABABABABu);
     CHECK(api->video_vulkan() == nullptr);
     CHECK(api->fiber_current() == nullptr);
     api->log(PHAL_LOG_INFO, "dropped until #26");
