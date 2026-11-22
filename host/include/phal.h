@@ -157,10 +157,13 @@ typedef struct phal_api {
     uint32_t abi_version; /* PHAL_ABI_VERSION the host was built with */
     uint32_t size;        /* sizeof(phal_api) the host was built with */
 
-    /* Logging and time. Any thread. */
-    void (*log)(int32_t level, const char* message); /* logcat on Android, stderr on Linux */
-    uint64_t (*time_ns)(void);                       /* monotonic clock, nanoseconds */
-    void (*sleep_ns)(uint64_t ns);
+    /* Logging and time. Any thread. Each log call is one logcat entry on Android (line breaks
+     * kept; logcat cuts entries at about 4 KB) and one stderr line on Linux (line breaks
+     * written as \n and \r). A level outside PHAL_LOG_DEBUG..PHAL_LOG_ERROR logs as ERROR;
+     * NULL logs "(null)". phal_logf below cuts messages at 512 bytes. */
+    void (*log)(int32_t level, const char* message);
+    uint64_t (*time_ns)(void);     /* monotonic clock in nanoseconds, from an arbitrary start */
+    void (*sleep_ns)(uint64_t ns); /* sleeps at least ns, even if a signal interrupts it */
 
     /* Files. Any thread; one phal_file may be used from several threads at once. */
     int (*file_open)(int32_t root, const char* path, uint32_t flags, phal_file** out);

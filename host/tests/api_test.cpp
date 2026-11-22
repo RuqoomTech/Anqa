@@ -61,7 +61,10 @@ int main() {
     CHECK_EQ(pad.buttons, 0xABABABABu);
     CHECK(api->video_vulkan() == nullptr);
     CHECK(api->fiber_current() == nullptr);
-    api->log(PHAL_LOG_INFO, "dropped until #26");
+
+    // Built so far (details in time_log_test): the clock runs and log writes a line.
+    CHECK(api->time_ns() != 0);
+    api->log(PHAL_LOG_INFO, "api_test: log reached through the table");
 
     return check_result();
 }
