@@ -3,7 +3,7 @@
 # libvulkan-dev on Linux (ADR 0008).
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
-add_library(anqa_host STATIC src/api.cpp src/time_log.cpp)
+add_library(anqa_host STATIC src/api.cpp src/files.cpp src/time_log.cpp)
 target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 if(ANDROID)
@@ -14,11 +14,14 @@ endif()
 add_executable(host_check_test tests/check_test.cpp)
 add_executable(host_api_test tests/api_test.cpp)
 add_executable(host_time_log_test tests/time_log_test.cpp)
-foreach(test host_check_test host_api_test host_time_log_test)
+add_executable(host_files_test tests/files_test.cpp)
+foreach(test host_check_test host_api_test host_time_log_test host_files_test)
   target_link_libraries(${test} PRIVATE anqa_host)
   target_compile_options(${test} PRIVATE ${ANQA_WARNINGS})
   add_test(NAME ${test} COMMAND ${test})
 endforeach()
+find_package(Threads REQUIRED)
+target_link_libraries(host_files_test PRIVATE Threads::Threads)
 # A broken clock can make sleeps never end; fail instead of hanging CI.
 set_tests_properties(host_time_log_test PROPERTIES TIMEOUT 30)
 # Proves a failing check makes the test exit non-zero.

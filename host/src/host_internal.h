@@ -10,4 +10,13 @@ void log(int32_t level, const char* message);
 uint64_t time_ns();
 void sleep_ns(uint64_t ns);
 
+int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out);
+int64_t file_read_at(phal_file* f, uint64_t offset, void* buf, uint64_t size);
+int64_t file_write_at(phal_file* f, uint64_t offset, const void* buf, uint64_t size);
+int64_t file_size(phal_file* f);
+void file_close(phal_file* f);
+int file_remove(int32_t root, const char* path);
+int dir_create(int32_t root, const char* path);
+int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user);
+
 }  // namespace anqa

@@ -28,7 +28,8 @@ int main() {
     // Placeholders refuse cleanly and clear out-parameters.
     static char sentinel;  // any non-NULL address
     phal_file* file = reinterpret_cast<phal_file*>(&sentinel);
-    CHECK_EQ(api->file_open(PHAL_ROOT_SAVES, "a.sav", PHAL_OPEN_READ, &file), PHAL_ERR_UNSUPPORTED);
+    // Files are built (details in files_test); with no root set they refuse with STATE.
+    CHECK_EQ(api->file_open(PHAL_ROOT_SAVES, "a.sav", PHAL_OPEN_READ, &file), PHAL_ERR_STATE);
     CHECK(file == nullptr);
     phal_thread* thread = reinterpret_cast<phal_thread*>(&sentinel);
     CHECK_EQ(api->thread_create(nullptr, nullptr, "t", PHAL_CORE_ANY, &thread), PHAL_ERR_UNSUPPORTED);

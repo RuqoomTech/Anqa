@@ -1,0 +1,320 @@
+// phal files. Each root is a directory the host keeps open. A path is walked from the root
+// one component at a time with openat(O_NOFOLLOW), so no "..", absolute path or symlink can
+// lead outside it, and there is no gap between checking a path and opening it.
+#include "anqa_host.h"
+#include "host_internal.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <climits>
+#include <cstring>
+#include <new>
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+struct phal_file {
+    int fd;
+    bool writable;
+};
+
+namespace anqa {
+
+namespace {
+
+constexpr int32_t kRootCount = 4;
+std::atomic<int> g_roots[kRootCount] = {-1, -1, -1, -1};
+
+// The largest single read or write; bigger requests loop.
+constexpr uint64_t kMaxChunk = 1u << 30;
+
+bool read_only(int32_t root) { return root == PHAL_ROOT_DATA || root == PHAL_ROOT_IMPORTS; }
+
+int error_from_errno(int e) {
+    switch (e) {
+    case ENOENT:
+        return PHAL_ERR_NOT_FOUND;
+    case ELOOP:
+    case EACCES:
+    case EPERM:
+    case EROFS:
+        return PHAL_ERR_DENIED;
+    case ENOMEM:
+        return PHAL_ERR_NO_MEMORY;
+    case ENOTDIR:
+    case EISDIR:
+    case ENAMETOOLONG:
+    case EINVAL:
+        return PHAL_ERR_INVALID;
+    default:
+        return PHAL_ERR_IO;
+    }
+}
+
+// After openat(O_NOFOLLOW) fails: a symlink is refused, whatever errno the kernel chose.
+int component_error(int dir, const char* name, int e) {
+    struct stat st;
+    if ((e == ELOOP || e == ENOTDIR) && fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
+        S_ISLNK(st.st_mode))
+        return PHAL_ERR_DENIED;
+    return error_from_errno(e);
+}
+
+int root_fd(int32_t root, int* fd) {
+    if (root < 0 || root >= kRootCount) return PHAL_ERR_INVALID;
+    *fd = g_roots[root].load();
+    return *fd < 0 ? PHAL_ERR_STATE : PHAL_OK;
+}
+
+// Checks a root-relative path: absolute paths and ".." are DENIED; empty, "." and backslash
+// components are INVALID. "" (the root itself) passes only with allow_root.
+int check_path(const char* path, bool allow_root) {
+    if (!path) return PHAL_ERR_INVALID;
+    if (path[0] == '/') return PHAL_ERR_DENIED;
+    if (path[0] == '\0') return allow_root ? PHAL_OK : PHAL_ERR_INVALID;
+    int result = PHAL_OK;
+    for (const char* p = path;;) {
+        const char* end = std::strchr(p, '/');
+        const std::size_t len = end ? static_cast<std::size_t>(end - p) : std::strlen(p);
+        if (len == 2 && p[0] == '.' && p[1] == '.') return PHAL_ERR_DENIED;
+        if (len == 0 || len > NAME_MAX || (len == 1 && p[0] == '.') ||
+            std::memchr(p, '\\', len))
+            result = PHAL_ERR_INVALID;  // keep scanning: a later ".." is DENIED
+        if (!end) return result;
+        p = end + 1;
+    }
+}
+
+// Opens directory `name` in `dir`, never through a symlink. With `create`, makes it first
+// if it is missing. Returns the new fd or PHAL_ERR_*.
+int open_dir_at(int dir, const char* name, bool create) {
+    for (;;) {
+        const int fd = openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd >= 0) return fd;
+        const int e = errno;
+        if (e == EINTR) continue;
+        if (e == ENOENT && create) {
+            create = false;  // one attempt; a second ENOENT is reported
+            if (mkdirat(dir, name, 0777) == 0 || errno == EEXIST) continue;
+            return error_from_errno(errno);
+        }
+        return component_error(dir, name, e);
+    }
+}
+
+// Walks every component of `path` but the last and returns that directory's fd (the caller
+// closes it). The last component is copied to `name`; it is "" for the empty path.
+int open_parent(int root, const char* path, bool create, char (&name)[NAME_MAX + 1]) {
+    // A fresh open, not dup(): a dup shares the directory read position, so a second
+    // dir_list of the root would start at its end.
+    int dir;
+    do {
+        dir = openat(root, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (dir < 0 && errno == EINTR);
+    if (dir < 0) return error_from_errno(errno);
+    for (const char* p = path;;) {
+        const char* end = std::strchr(p, '/');
+        const std::size_t len = end ? static_cast<std::size_t>(end - p) : std::strlen(p);
+        std::memcpy(name, p, len);  // check_path limited len to NAME_MAX
+        name[len] = '\0';
+        if (!end) return dir;
+        const int next = open_dir_at(dir, name, create);
+        close(dir);
+        if (next < 0) return next;
+        dir = next;
+        p = end + 1;
+    }
+}
+
+// Opens the directory `path` names ("" is the root itself).
+int open_dir(int root, const char* path, bool create) {
+    char name[NAME_MAX + 1];
+    const int parent = open_parent(root, path, create, name);
+    if (parent < 0 || name[0] == '\0') return parent;
+    const int dir = open_dir_at(parent, name, create);
+    close(parent);
+    return dir;
+}
+
+bool bad_range(uint64_t offset, uint64_t size) {
+    return offset > static_cast<uint64_t>(INT64_MAX) ||
+           size > static_cast<uint64_t>(INT64_MAX) - offset;
+}
+
+}  // namespace
+
+int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
+    if (!out) return PHAL_ERR_INVALID;
+    *out = nullptr;
+    int rfd;
+    int r = root_fd(root, &rfd);
+    if (r != PHAL_OK) return r;
+    if ((r = check_path(path, false)) != PHAL_OK) return r;
+    const bool write = flags & PHAL_OPEN_WRITE;
+    if ((flags & ~(PHAL_OPEN_READ | PHAL_OPEN_WRITE | PHAL_OPEN_TRUNCATE)) ||
+        !(flags & (PHAL_OPEN_READ | PHAL_OPEN_WRITE)) || ((flags & PHAL_OPEN_TRUNCATE) && !write))
+        return PHAL_ERR_INVALID;
+    if (write && read_only(root)) return PHAL_ERR_DENIED;
+
+    char name[NAME_MAX + 1];
+    const int dir = open_parent(rfd, path, false, name);
+    if (dir < 0) return dir;
+    // O_NONBLOCK so a FIFO can't block the open; it is refused just below.
+    const int oflags = (write ? O_RDWR | O_CREAT : O_RDONLY) |
+                       ((flags & PHAL_OPEN_TRUNCATE) ? O_TRUNC : 0) | O_NOFOLLOW | O_CLOEXEC |
+                       O_NONBLOCK;
+    int fd;
+    do {
+        fd = openat(dir, name, oflags, 0666);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        r = component_error(dir, name, errno);
+        close(dir);
+        return r;
+    }
+    close(dir);
+
+    struct stat st;
+    if (fstat(fd, &st) != 0) r = error_from_errno(errno);
+    else if (S_ISDIR(st.st_mode)) r = PHAL_ERR_INVALID;
+    else if (!S_ISREG(st.st_mode)) r = PHAL_ERR_DENIED;  // FIFOs, devices, sockets
+    if (r != PHAL_OK) {
+        close(fd);
+        return r;
+    }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+    phal_file* f = new (std::nothrow) phal_file{fd, write};
+    if (!f) {
+        close(fd);
+        return PHAL_ERR_NO_MEMORY;
+    }
+    *out = f;
+    return PHAL_OK;
+}
+
+int64_t file_read_at(phal_file* f, uint64_t offset, void* buf, uint64_t size) {
+    if (!f || (!buf && size) || bad_range(offset, size)) return PHAL_ERR_INVALID;
+    uint64_t done = 0;
+    while (done < size) {
+        const ssize_t n = pread(f->fd, static_cast<char*>(buf) + done,
+                                std::min(size - done, kMaxChunk), static_cast<off_t>(offset + done));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return error_from_errno(errno);
+        }
+        if (n == 0) break;  // end of file
+        done += static_cast<uint64_t>(n);
+    }
+    return static_cast<int64_t>(done);
+}
+
+int64_t file_write_at(phal_file* f, uint64_t offset, const void* buf, uint64_t size) {
+    if (!f || (!buf && size) || bad_range(offset, size)) return PHAL_ERR_INVALID;
+    if (!f->writable) return PHAL_ERR_DENIED;
+    uint64_t done = 0;
+    while (done < size) {
+        const ssize_t n = pwrite(f->fd, static_cast<const char*>(buf) + done,
+                                 std::min(size - done, kMaxChunk), static_cast<off_t>(offset + done));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return error_from_errno(errno);
+        }
+        if (n == 0) return PHAL_ERR_IO;
+        done += static_cast<uint64_t>(n);
+    }
+    return static_cast<int64_t>(done);
+}
+
+int64_t file_size(phal_file* f) {
+    if (!f) return PHAL_ERR_INVALID;
+    struct stat st;
+    if (fstat(f->fd, &st) != 0) return error_from_errno(errno);
+    return static_cast<int64_t>(st.st_size);
+}
+
+void file_close(phal_file* f) {
+    if (!f) return;
+    close(f->fd);  // not retried on EINTR: on Linux the fd is gone either way
+    delete f;
+}
+
+int file_remove(int32_t root, const char* path) {
+    int rfd;
+    int r = root_fd(root, &rfd);
+    if (r != PHAL_OK) return r;
+    if ((r = check_path(path, false)) != PHAL_OK) return r;
+    if (read_only(root)) return PHAL_ERR_DENIED;
+    char name[NAME_MAX + 1];
+    const int dir = open_parent(rfd, path, false, name);
+    if (dir < 0) return dir;
+    struct stat st;
+    if (fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) != 0) r = error_from_errno(errno);
+    else if (S_ISDIR(st.st_mode)) r = PHAL_ERR_INVALID;  // files only
+    else if (!S_ISREG(st.st_mode)) r = PHAL_ERR_DENIED;  // symlinks and special files
+    else if (unlinkat(dir, name, 0) != 0) r = error_from_errno(errno);
+    close(dir);
+    return r;
+}
+
+int dir_create(int32_t root, const char* path) {
+    int rfd;
+    int r = root_fd(root, &rfd);
+    if (r != PHAL_OK) return r;
+    if ((r = check_path(path, true)) != PHAL_OK) return r;
+    if (read_only(root)) return PHAL_ERR_DENIED;
+    const int dir = open_dir(rfd, path, true);
+    if (dir < 0) return dir;
+    close(dir);
+    return PHAL_OK;
+}
+
+int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user) {
+    int rfd;
+    int r = root_fd(root, &rfd);
+    if (r != PHAL_OK) return r;
+    if ((r = check_path(path, true)) != PHAL_OK) return r;
+    if (!fn) return PHAL_ERR_INVALID;
+    const int dir = open_dir(rfd, path, false);
+    if (dir < 0) return dir;
+    DIR* d = fdopendir(dir);
+    if (!d) {
+        r = error_from_errno(errno);
+        close(dir);
+        return r;
+    }
+    for (;;) {
+        errno = 0;
+        const dirent* entry = readdir(d);
+        if (!entry) {
+            if (errno != 0) r = error_from_errno(errno);
+            break;
+        }
+        const char* name = entry->d_name;
+        if (std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0) continue;
+        struct stat st;
+        if (fstatat(dirfd(d), name, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;  // gone meanwhile
+        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;  // symlinks, special files
+        if (fn(user, name, S_ISDIR(st.st_mode) ? 1u : 0u) != 0) break;
+    }
+    closedir(d);
+    return r;
+}
+
+}  // namespace anqa
+
+extern "C" int anqa_host_set_root(int32_t root, const char* path) {
+    if (root < 0 || root >= anqa::kRootCount) return PHAL_ERR_INVALID;
+    int fd = -1;
+    if (path) {
+        do {
+            fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        } while (fd < 0 && errno == EINTR);
+        if (fd < 0) return anqa::error_from_errno(errno);
+    }
+    const int old = anqa::g_roots[root].exchange(fd);
+    if (old >= 0) close(old);
+    return PHAL_OK;
+}

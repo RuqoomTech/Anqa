@@ -51,8 +51,10 @@ extern "C" {
 #define PHAL_LOG_ERROR 3
 
 /* ---- Files ---- */
-/* Every path is relative to one root. "..", absolute paths and symlinks that leave the
- * root are refused with PHAL_ERR_DENIED. */
+/* Every path is relative to one root and separated by '/'. "..", absolute paths and every
+ * symlink inside a root are refused with PHAL_ERR_DENIED. Empty or "." components and
+ * backslashes are PHAL_ERR_INVALID. "" names the root itself, for dir_create and dir_list
+ * only. Only regular files and directories are visible; dir_list skips everything else. */
 #define PHAL_ROOT_DATA    0 /* read-only: the running game pack */
 #define PHAL_ROOT_IMPORTS 1 /* read-only: the user's imported dumps */
 #define PHAL_ROOT_SAVES   2 /* read-write: saves of the running game only */
@@ -172,8 +174,9 @@ typedef struct phal_api {
     int64_t (*file_write_at)(phal_file* f, uint64_t offset, const void* buf, uint64_t size);
     int64_t (*file_size)(phal_file* f); /* bytes, or PHAL_ERR_* */
     void (*file_close)(phal_file* f);
-    int (*file_remove)(int32_t root, const char* path);
-    int (*dir_create)(int32_t root, const char* path); /* PHAL_OK if it already exists */
+    int (*file_remove)(int32_t root, const char* path); /* regular files only */
+    /* Makes missing parent directories too; PHAL_OK if it already exists. */
+    int (*dir_create)(int32_t root, const char* path);
     int (*dir_list)(int32_t root, const char* path, phal_dir_fn fn, void* user);
 
     /* Threads. Any thread. */
