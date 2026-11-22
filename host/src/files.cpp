@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -33,7 +34,10 @@ pthread_rwlock_t g_roots_lock = PTHREAD_RWLOCK_INITIALIZER;
 int g_roots[kRootCount] = {-1, -1, -1, -1};
 
 struct RootReader {
-    RootReader() { pthread_rwlock_rdlock(&g_roots_lock); }
+    // EAGAIN (too many readers) is the only failure this static lock can give; wait it out.
+    RootReader() {
+        while (pthread_rwlock_rdlock(&g_roots_lock) == EAGAIN) sched_yield();
+    }
     ~RootReader() { pthread_rwlock_unlock(&g_roots_lock); }
     RootReader(const RootReader&) = delete;
     RootReader& operator=(const RootReader&) = delete;

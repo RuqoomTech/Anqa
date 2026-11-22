@@ -310,24 +310,32 @@ void check_threads() {
 void check_root_switch() {
     std::atomic<bool> stop{false};
     std::atomic<int> bad{0};
+    std::atomic<int> reads{0};
     std::vector<std::thread> threads;
     for (int t = 0; t < 3; ++t) {
         threads.emplace_back([&] {
             while (!stop) {
                 const std::string s = read_all(PHAL_ROOT_SAVES, "slot.sav");
                 if (s != "saved" && s != "B") ++bad;  // game A's save, or game B's
+                ++reads;
             }
         });
     }
     threads.emplace_back([&] {  // opens other files, so freed fd numbers get reused
-        while (!stop)
+        while (!stop) {
             if (read_all(PHAL_ROOT_DATA, "pack.bin") != "PACK") ++bad;
+            ++reads;
+        }
     });
+    while (reads < 8) std::this_thread::yield();  // the readers are running
+    const int before = reads;
     for (int i = 0; i < 2000; ++i)
         if (set_root(PHAL_ROOT_SAVES, i % 2 ? "saves/b" : "saves/a") != PHAL_OK) ++bad;
+    const int during = reads - before;
     stop = true;
     for (std::thread& th : threads) th.join();
     CHECK_EQ(bad.load(), 0);
+    CHECK(during > 0);  // the switches overlapped reads
     CHECK_EQ(set_root(PHAL_ROOT_SAVES, "saves/a"), PHAL_OK);
 }
 

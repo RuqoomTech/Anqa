@@ -54,7 +54,8 @@ extern "C" {
 /* Every path is relative to one root and separated by '/'. "..", absolute paths and every
  * symlink inside a root are refused with PHAL_ERR_DENIED. Empty or "." components and
  * backslashes are PHAL_ERR_INVALID. "" names the root itself, for dir_create and dir_list
- * only. Only regular files and directories are visible; dir_list skips everything else. */
+ * only. Only regular files and directories are visible; dir_list skips everything else, and
+ * names no path can reach (e.g. with a backslash). */
 #define PHAL_ROOT_DATA    0 /* read-only: the running game pack */
 #define PHAL_ROOT_IMPORTS 1 /* read-only: the user's imported dumps */
 #define PHAL_ROOT_SAVES   2 /* read-write: saves of the running game only */
