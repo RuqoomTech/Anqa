@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-Host library skeleton and check.h ([#25](https://github.com/RuqoomTech/Anqa/issues/25)), branch `phase1/host-skeleton`, [PR #54](https://github.com/RuqoomTech/Anqa/pull/54) open.
+phal timing and logging ([#26](https://github.com/RuqoomTech/Anqa/issues/26)), branch `phase1/phal-time-log`, PR open.
 
 ## Done
 | Date | Task | PR |
@@ -28,11 +28,12 @@ Host library skeleton and check.h ([#25](https://github.com/RuqoomTech/Anqa/issu
 | 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests; per-target test builds clarified after Codex review (#23) | [#50](https://github.com/RuqoomTech/Anqa/pull/50) (merged) |
 | 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev; loader check uses the fixed v1 size and `RT_HAS` after Codex review (#24) | [#51](https://github.com/RuqoomTech/Anqa/pull/51) (merged) |
 | 2026-11-19 | Merge rule in CLAUDE.md: `/code-review` on every PR before Claude merges it, on the owner's request (#52) | [#53](https://github.com/RuqoomTech/Anqa/pull/53) (merged) |
-| 2026-11-22 | `anqa_host` static library with a placeholder `phal_api` table, `check.h`, check self-test and API test; `linux-debug` is Linux-only and runs in WSL (#25) | [#54](https://github.com/RuqoomTech/Anqa/pull/54) (open) |
+| 2026-11-22 | `anqa_host` static library with a placeholder `phal_api` table, `check.h`, check self-test and API test; `linux-debug` is Linux-only and runs in WSL (#25); placeholders clear sized outputs and check.h hardened after Codex review and `/code-review` | [#54](https://github.com/RuqoomTech/Anqa/pull/54) (merged) |
+| 2026-11-22 | `time_ns` (CLOCK_MONOTONIC), `sleep_ns` (absolute deadline, survives signals), `log` (stderr lines on Linux, logcat tag `anqa` on Android, bad level as ERROR, NULL as "(null)"); time/log test with 30 s timeout (#26) | (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #26 timing/logging, #27 files/saves.
+1. #27 files/saves.
 2. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
 3. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
 4. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
@@ -48,6 +49,7 @@ Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://gi
   `wsl -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Users/Dell/Documents/GitHub/anqa && cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --preset linux-debug'`.
   `build/linux-debug` now belongs to WSL; Windows keeps using `build/android-arm64`. The MSYS2 Vulkan headers are no longer needed for the host build.
 - `android-arm64` builds locally (arm64 ELF for Android 29, NDK r30).
+- The logcat path of `phal log` (#26) only compiles and links in CI; it is first checked on the S26 Ultra in #42.
 - AGP 9.5.1 auto-installed `build-tools;36.0.0` (its default); 37.0.0 is unused for now.
 - AGP 9 compiles Kotlin itself: don't add the `org.jetbrains.kotlin.android` plugin. Kotlin compiles in-process (`gradle.properties`) because the Kotlin daemon can't connect on this box.
 - Run Gradle with `JAVA_HOME` and `ANDROID_HOME` set (new shells have them; older ones may not).
