@@ -198,7 +198,8 @@ typedef struct phal_api {
     void (*fiber_switch)(phal_fiber* to);
     phal_fiber* (*fiber_current)(void); /* NULL before fiber_from_thread */
     /* Not a running fiber, except the calling thread's own: destroying that one makes the
-     * thread a plain thread again (fiber_current returns NULL). */
+     * thread a plain thread again (fiber_current returns NULL). A thread's own fiber can only
+     * be destroyed that way, by its thread while it runs. */
     void (*fiber_destroy)(phal_fiber* f);
 
     /* Video. Frame thread only, except video_vulkan and video_queue_submit (any thread). */

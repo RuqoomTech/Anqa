@@ -308,6 +308,11 @@ void destroys_itself(void*) {
     for (;;) api->fiber_switch(g_main);
 }
 
+void destroys_thread_fiber(void*) {
+    api->fiber_destroy(g_main);  // suspended: the thread's stack is still in use
+    for (;;) api->fiber_switch(g_main);
+}
+
 void check_death() {
     CHECK_EQ(child_signal([] {
         phal_fiber* f = nullptr;
@@ -320,6 +325,23 @@ void check_death() {
     CHECK_EQ(child_signal([] {
         phal_fiber* f = nullptr;
         if (api->fiber_create(0, destroys_itself, nullptr, &f) == PHAL_OK) api->fiber_switch(f);
+    }), SIGABRT);
+    CHECK_EQ(child_signal([] {
+        phal_fiber* f = nullptr;
+        if (api->fiber_create(0, destroys_thread_fiber, nullptr, &f) == PHAL_OK)
+            api->fiber_switch(f);
+    }), SIGABRT);
+    CHECK_EQ(child_signal([] {  // another thread's own fiber
+        static std::atomic<phal_fiber*> other{nullptr};
+        std::thread t([] {
+            phal_fiber* mine = nullptr;
+            if (api->fiber_from_thread(&mine) != PHAL_OK) return;
+            other = mine;
+            for (;;) pause();
+        });
+        t.detach();
+        while (!other) std::this_thread::yield();
+        api->fiber_destroy(other);
     }), SIGABRT);
     CHECK_EQ(child_signal([] { api->fiber_switch(nullptr); }), SIGABRT);
     CHECK_EQ(child_signal([] {  // a fresh thread that never called fiber_from_thread

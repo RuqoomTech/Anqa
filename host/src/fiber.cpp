@@ -59,10 +59,6 @@ thread_local ThreadFiber t_thread;
 int fiber_from_thread(phal_fiber** out) {
     if (!out) return PHAL_ERR_INVALID;
     if (!t_thread.fiber) {
-        if (t_current) {  // running a fiber after destroying this thread's own
-            *out = nullptr;
-            return PHAL_ERR_STATE;
-        }
         phal_fiber* f = new (std::nothrow) phal_fiber{nullptr, nullptr, 0, {true}};
         if (!f) {
             *out = nullptr;
@@ -132,6 +128,9 @@ void fiber_destroy(phal_fiber* f) {
     if (f == t_current) {
         if (f->map) fatal("fiber_destroy: the running fiber");
         t_current = nullptr;  // the thread's own fiber: back to a plain thread
+    } else if (!f->map) {
+        // A suspended thread fiber holds the thread's original stack, still in use below.
+        fatal("fiber_destroy: a thread's own fiber, other than by that thread while it runs");
     } else if (f->running.load()) {
         fatal("fiber_destroy: that fiber is running on another thread");
     }
