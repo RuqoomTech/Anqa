@@ -10,8 +10,9 @@
  * - Handles are opaque. Whoever creates an object destroys it through the host; never
  *   free() host memory in a plugin or the other way round.
  * - Structs that carry a `size` field may grow at the end in later versions. For an
- *   output struct the caller sets `size` to sizeof(struct) before the call and the host
- *   fills at most that many bytes. Check for newer phal_api members with PHAL_HAS.
+ *   output struct the caller zeroes it, sets `size` to sizeof(struct) before the call,
+ *   and the host fills at most that many bytes; fields an older host doesn't know stay 0.
+ *   Check for newer phal_api members with PHAL_HAS.
  * - Each function says which threads may call it. "Any thread" means it is thread-safe.
  *   "Frame thread" means the thread the host calls rt_plugin.run_frame on.
  */
