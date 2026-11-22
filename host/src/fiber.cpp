@@ -138,8 +138,8 @@ void fiber_destroy(phal_fiber* f) {
         // A suspended thread fiber holds the thread's original stack, still in use below.
         fatal("fiber_destroy: a thread's own fiber, other than by that thread while it runs");
     } else {
-        // Claimed first, so a switch to it racing with this destroy aborts instead of
-        // running on a freed stack.
+        // Refuses a fiber running elsewhere. A call on f racing with this destroy is the
+        // caller's bug (phal.h), like using memory while it is freed; this doesn't stop it.
         claim(f, "fiber_destroy: that fiber is running on another thread");
     }
     if (f == t_thread.fiber) t_thread.fiber = nullptr;
