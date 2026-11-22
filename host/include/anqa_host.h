@@ -14,6 +14,14 @@ extern "C" {
  * PHAL_ERR_UNSUPPORTED (or do nothing, for functions without a result). */
 const phal_api* anqa_host_api(void);
 
+/* Points a PHAL_ROOT_* at an existing directory (the path itself may be a symlink), or
+ * unsets it with NULL; file calls on an unset root return PHAL_ERR_STATE. SAVES must be the
+ * running game's own directory, e.g. <saves>/<game id>, set before the game starts. Call
+ * only while no plugin is using files: a call running meanwhile is safe (it finishes on the
+ * old directory), but a game must not see its roots change under it. Returns PHAL_OK or
+ * PHAL_ERR_*. */
+int anqa_host_set_root(int32_t root, const char* path);
+
 #ifdef __cplusplus
 }
 #endif

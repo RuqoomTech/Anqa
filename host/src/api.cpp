@@ -1,6 +1,6 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: files #27, fibers #28/#29, threads #31, video #34, audio #36, input #37.
-// Done: time and logging (time_log.cpp).
+// builds it: fibers #28/#29, threads #31, video #34, audio #36, input #37.
+// Done: time and logging (time_log.cpp), files (files.cpp).
 #include "anqa_host.h"
 #include "host_internal.h"
 
@@ -26,15 +26,6 @@ int unsupported_sized(T* out) {
     }
     return kUnsupported;
 }
-
-int file_open_placeholder(int32_t, const char*, uint32_t, phal_file** out) { return unsupported_out(out); }
-int64_t file_read_at_placeholder(phal_file*, uint64_t, void*, uint64_t) { return kUnsupported; }
-int64_t file_write_at_placeholder(phal_file*, uint64_t, const void*, uint64_t) { return kUnsupported; }
-int64_t file_size_placeholder(phal_file*) { return kUnsupported; }
-void file_close_placeholder(phal_file*) {}
-int file_remove_placeholder(int32_t, const char*) { return kUnsupported; }
-int dir_create_placeholder(int32_t, const char*) { return kUnsupported; }
-int dir_list_placeholder(int32_t, const char*, phal_dir_fn, void*) { return kUnsupported; }
 
 int thread_create_placeholder(phal_thread_fn, void*, const char*, int32_t, phal_thread** out) { return unsupported_out(out); }
 int thread_join_placeholder(phal_thread*) { return kUnsupported; }
@@ -67,14 +58,14 @@ constexpr phal_api kApi = {
     .log = anqa::log,
     .time_ns = anqa::time_ns,
     .sleep_ns = anqa::sleep_ns,
-    .file_open = file_open_placeholder,
-    .file_read_at = file_read_at_placeholder,
-    .file_write_at = file_write_at_placeholder,
-    .file_size = file_size_placeholder,
-    .file_close = file_close_placeholder,
-    .file_remove = file_remove_placeholder,
-    .dir_create = dir_create_placeholder,
-    .dir_list = dir_list_placeholder,
+    .file_open = anqa::file_open,
+    .file_read_at = anqa::file_read_at,
+    .file_write_at = anqa::file_write_at,
+    .file_size = anqa::file_size,
+    .file_close = anqa::file_close,
+    .file_remove = anqa::file_remove,
+    .dir_create = anqa::dir_create,
+    .dir_list = anqa::dir_list,
     .thread_create = thread_create_placeholder,
     .thread_join = thread_join_placeholder,
     .thread_pin_current = thread_pin_current_placeholder,
