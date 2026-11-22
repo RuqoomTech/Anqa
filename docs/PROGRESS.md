@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-phal timing and logging ([#26](https://github.com/RuqoomTech/Anqa/issues/26)), branch `phase1/phal-time-log`, PR open.
+phal timing and logging ([#26](https://github.com/RuqoomTech/Anqa/issues/26)), branch `phase1/phal-time-log`, [PR #55](https://github.com/RuqoomTech/Anqa/pull/55) open.
 
 ## Done
 | Date | Task | PR |
@@ -29,7 +29,7 @@ phal timing and logging ([#26](https://github.com/RuqoomTech/Anqa/issues/26)), b
 | 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev; loader check uses the fixed v1 size and `RT_HAS` after Codex review (#24) | [#51](https://github.com/RuqoomTech/Anqa/pull/51) (merged) |
 | 2026-11-19 | Merge rule in CLAUDE.md: `/code-review` on every PR before Claude merges it, on the owner's request (#52) | [#53](https://github.com/RuqoomTech/Anqa/pull/53) (merged) |
 | 2026-11-22 | `anqa_host` static library with a placeholder `phal_api` table, `check.h`, check self-test and API test; `linux-debug` is Linux-only and runs in WSL (#25); placeholders clear sized outputs and check.h hardened after Codex review and `/code-review` | [#54](https://github.com/RuqoomTech/Anqa/pull/54) (merged) |
-| 2026-11-22 | `time_ns` (CLOCK_MONOTONIC), `sleep_ns` (absolute deadline, survives signals), `log` (stderr lines on Linux, logcat tag `anqa` on Android, bad level as ERROR, NULL as "(null)"); time/log test with 30 s timeout (#26) | (open) |
+| 2026-11-22 | `time_ns` (CLOCK_MONOTONIC), `sleep_ns` (absolute deadline, survives signals), `log` (stderr lines on Linux, logcat tag `anqa` on Android, bad level as ERROR, NULL as "(null)"); time/log test with 30 s timeout (#26) | [#55](https://github.com/RuqoomTech/Anqa/pull/55) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
