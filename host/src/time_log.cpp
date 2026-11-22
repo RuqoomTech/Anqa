@@ -50,7 +50,16 @@ void log(int32_t level, const char* message) {
     char buf[512];
     std::size_t n = 0;
     auto flush = [&] {
-        std::fwrite(buf, 1, n, stderr);
+        // A signal handler without SA_RESTART can cut a write short; finish the line anyway.
+        std::size_t done = 0;
+        while (done < n) {
+            errno = 0;
+            done += std::fwrite(buf + done, 1, n - done, stderr);
+            if (done < n) {
+                if (errno != EINTR) break;
+                std::clearerr(stderr);
+            }
+        }
         n = 0;
     };
     auto put = [&](char c) {

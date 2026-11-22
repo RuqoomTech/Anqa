@@ -33,17 +33,22 @@ void check_clock(const phal_api* api) {
 uint64_t timed_sleep(const phal_api* api, uint64_t ns) {
     const uint64_t start = api->time_ns();
     api->sleep_ns(ns);
-    const uint64_t slept = api->time_ns() - start;
+    return api->time_ns() - start;
+}
+
+void report(uint64_t ns, uint64_t slept) {
     std::fprintf(stderr, "sleep_ns(%llu) took %llu ns\n", static_cast<unsigned long long>(ns),
                  static_cast<unsigned long long>(slept));
-    return slept;
 }
 
 void check_sleep(const phal_api* api) {
     const uint64_t slept = timed_sleep(api, 20 * kMs);
+    report(20 * kMs, slept);
     CHECK(slept >= 20 * kMs);
     CHECK(slept < 20 * kMs + kSlack);
-    CHECK(timed_sleep(api, 0) < 50 * kMs);
+    const uint64_t none = timed_sleep(api, 0);
+    report(0, none);
+    CHECK(none < 50 * kMs);
 
     // A signal every 2 ms interrupts a 50 ms sleep many times; it must still last 50 ms.
     // Repeating the signal makes sure some land while the sleep is running.
@@ -57,7 +62,8 @@ void check_sleep(const phal_api* api) {
     CHECK_EQ(setitimer(ITIMER_REAL, &timer, nullptr), 0);
     const uint64_t interrupted = timed_sleep(api, 50 * kMs);
     const itimerval off = {};
-    CHECK_EQ(setitimer(ITIMER_REAL, &off, nullptr), 0);
+    CHECK_EQ(setitimer(ITIMER_REAL, &off, nullptr), 0);  // before printing anything
+    report(50 * kMs, interrupted);
     CHECK(g_alarms >= 5);
     CHECK(interrupted >= 50 * kMs);
     CHECK(interrupted < 50 * kMs + kSlack);
