@@ -2,15 +2,18 @@
 //   data/     pack.bin, sub/inner.txt, and three symlinks (to outside, to saves, to pack.bin)
 //   imports/  dump.iso
 //   saves/a/  saves/b/slot.sav
-//   cache/    a FIFO
+//   cache/    a FIFO, a file named "a\b"
 //   outside.txt
 // Checks reading, writing, listing, read-only roots, per-game saves, refused paths and
-// symlinks, error codes, and one handle shared by several threads.
+// symlinks, error codes, one handle shared by several threads, and switching a root while
+// other threads use files.
 #include "anqa_host.h"
 #include "check.h"
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -21,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -77,23 +82,32 @@ int list(int32_t root, const char* path, Listing* out) {
     return r;
 }
 
-void make_tree() {
+bool make_tree() {
     const char* tmp = std::getenv("TMPDIR");
     std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/anqa_files_XXXXXX";
-    CHECK(mkdtemp(pattern.data()) != nullptr);
+    if (!mkdtemp(pattern.data())) {
+        std::perror("mkdtemp");
+        return false;
+    }
     base = pattern;
-    for (const char* dir : {"data/sub", "imports", "saves/a", "saves/b", "cache"})
-        fs::create_directories(base / dir);
-    put_file(base / "data/pack.bin", "PACK");
-    put_file(base / "data/sub/inner.txt", "INNER");
-    put_file(base / "imports/dump.iso", "DUMP");
-    put_file(base / "saves/b/slot.sav", "B");
-    put_file(base / "outside.txt", "SECRET");
-    fs::create_symlink("../outside.txt", base / "data/link_out");
-    fs::create_symlink("../saves", base / "data/dirlink");
-    fs::create_symlink("pack.bin", base / "data/link_in");
-    fs::create_symlink("../../outside.txt", base / "saves/a/evil");
-    CHECK_EQ(mkfifo((base / "cache/pipe").c_str(), 0600), 0);
+    try {
+        for (const char* dir : {"data/sub", "imports", "saves/a", "saves/b", "cache"})
+            fs::create_directories(base / dir);
+        put_file(base / "data/pack.bin", "PACK");
+        put_file(base / "data/sub/inner.txt", "INNER");
+        put_file(base / "imports/dump.iso", "DUMP");
+        put_file(base / "saves/b/slot.sav", "B");
+        put_file(base / "cache/a\\b", "X");
+        put_file(base / "outside.txt", "SECRET");
+        fs::create_symlink("../outside.txt", base / "data/link_out");
+        fs::create_symlink("../saves", base / "data/dirlink");
+        fs::create_symlink("pack.bin", base / "data/link_in");
+        fs::create_symlink("../../outside.txt", base / "saves/a/evil");
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "make_tree: %s\n", e.what());
+        return false;
+    }
+    return mkfifo((base / "cache/pipe").c_str(), 0600) == 0;
 }
 
 void check_roots() {
@@ -171,7 +185,7 @@ void check_dirs() {
     CHECK_EQ(list(PHAL_ROOT_DATA, "", &entries), PHAL_OK);
     CHECK(entries == Listing({{"pack.bin", 0}, {"sub", 1}}));  // symlinks skipped
     CHECK_EQ(list(PHAL_ROOT_CACHE, "", &entries), PHAL_OK);
-    CHECK(entries.empty());  // the FIFO is skipped
+    CHECK(entries.empty());  // the FIFO is skipped, and "a\b", which no file call accepts
     CHECK_EQ(list(PHAL_ROOT_DATA, "pack.bin", &entries), PHAL_ERR_INVALID);
     CHECK_EQ(list(PHAL_ROOT_DATA, "missing", &entries), PHAL_ERR_NOT_FOUND);
     CHECK_EQ(api->dir_list(PHAL_ROOT_DATA, "", nullptr, nullptr), PHAL_ERR_INVALID);
@@ -291,12 +305,58 @@ void check_threads() {
     for (int m : mismatches) CHECK_EQ(m, 0);
 }
 
+// Switching SAVES between two games while other threads use files: a call never sees a
+// closed root fd, or one whose number was reused for another file.
+void check_root_switch() {
+    std::atomic<bool> stop{false};
+    std::atomic<int> bad{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 3; ++t) {
+        threads.emplace_back([&] {
+            while (!stop) {
+                const std::string s = read_all(PHAL_ROOT_SAVES, "slot.sav");
+                if (s != "saved" && s != "B") ++bad;  // game A's save, or game B's
+            }
+        });
+    }
+    threads.emplace_back([&] {  // opens other files, so freed fd numbers get reused
+        while (!stop)
+            if (read_all(PHAL_ROOT_DATA, "pack.bin") != "PACK") ++bad;
+    });
+    for (int i = 0; i < 2000; ++i)
+        if (set_root(PHAL_ROOT_SAVES, i % 2 ? "saves/b" : "saves/a") != PHAL_OK) ++bad;
+    stop = true;
+    for (std::thread& th : threads) th.join();
+    CHECK_EQ(bad.load(), 0);
+    CHECK_EQ(set_root(PHAL_ROOT_SAVES, "saves/a"), PHAL_OK);
+}
+
+// Out of file descriptors is a resource limit, reported as NO_MEMORY rather than IO.
+void check_fd_limit() {
+    const int next = open("/dev/null", O_RDONLY | O_CLOEXEC);  // the lowest free fd
+    CHECK(next >= 0);
+    if (next < 0) return;
+    close(next);
+    rlimit old;
+    CHECK_EQ(getrlimit(RLIMIT_NOFILE, &old), 0);
+    rlimit low = old;
+    low.rlim_cur = static_cast<rlim_t>(next);  // every fd below `next` is in use
+    CHECK_EQ(setrlimit(RLIMIT_NOFILE, &low), 0);
+    const int r = open_result(PHAL_ROOT_DATA, "pack.bin", PHAL_OPEN_READ);
+    CHECK_EQ(setrlimit(RLIMIT_NOFILE, &old), 0);
+    CHECK_EQ(r, PHAL_ERR_NO_MEMORY);
+}
+
 }  // namespace
 
 int main() {
     api = anqa_host_api();
-    make_tree();
-    if (check_failures()) return check_result();
+    CHECK(make_tree());
+    if (check_failures()) {
+        std::error_code ec;
+        if (!base.empty()) fs::remove_all(base, ec);
+        return check_result();
+    }
     check_roots();
     check_read_write();
     check_dirs();
@@ -305,6 +365,8 @@ int main() {
     check_paths();
     check_symlinks();
     check_threads();
+    check_root_switch();
+    check_fd_limit();
     for (int32_t root = 0; root < 4; ++root) anqa_host_set_root(root, nullptr);
     CHECK_EQ(open_result(PHAL_ROOT_DATA, "pack.bin", PHAL_OPEN_READ), PHAL_ERR_STATE);
     fs::remove_all(base);

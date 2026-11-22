@@ -5,7 +5,6 @@
 #include "host_internal.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cstring>
@@ -13,6 +12,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -26,7 +26,18 @@ namespace anqa {
 namespace {
 
 constexpr int32_t kRootCount = 4;
-std::atomic<int> g_roots[kRootCount] = {-1, -1, -1, -1};
+// Root fds. File calls read them under the read lock until they hold their own fd for the
+// path, so anqa_host_set_root can't close a root fd (and the kernel reuse its number) mid-call.
+// pthread rather than std::shared_mutex: its lock calls can't throw back into a plugin.
+pthread_rwlock_t g_roots_lock = PTHREAD_RWLOCK_INITIALIZER;
+int g_roots[kRootCount] = {-1, -1, -1, -1};
+
+struct RootReader {
+    RootReader() { pthread_rwlock_rdlock(&g_roots_lock); }
+    ~RootReader() { pthread_rwlock_unlock(&g_roots_lock); }
+    RootReader(const RootReader&) = delete;
+    RootReader& operator=(const RootReader&) = delete;
+};
 
 // The largest single read or write; bigger requests loop.
 constexpr uint64_t kMaxChunk = 1u << 30;
@@ -43,6 +54,8 @@ int error_from_errno(int e) {
     case EROFS:
         return PHAL_ERR_DENIED;
     case ENOMEM:
+    case EMFILE:  // out of file descriptors: a resource limit, not a storage error
+    case ENFILE:
         return PHAL_ERR_NO_MEMORY;
     case ENOTDIR:
     case EISDIR:
@@ -63,9 +76,10 @@ int component_error(int dir, const char* name, int e) {
     return error_from_errno(e);
 }
 
+// PHAL_OK if `root` is a valid, set root. Callers hold g_roots_lock for reading.
 int root_fd(int32_t root, int* fd) {
     if (root < 0 || root >= kRootCount) return PHAL_ERR_INVALID;
-    *fd = g_roots[root].load();
+    *fd = g_roots[root];
     return *fd < 0 ? PHAL_ERR_STATE : PHAL_OK;
 }
 
@@ -149,6 +163,7 @@ bool bad_range(uint64_t offset, uint64_t size) {
 int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
     if (!out) return PHAL_ERR_INVALID;
     *out = nullptr;
+    RootReader hold;
     int rfd;
     int r = root_fd(root, &rfd);
     if (r != PHAL_OK) return r;
@@ -242,6 +257,7 @@ void file_close(phal_file* f) {
 }
 
 int file_remove(int32_t root, const char* path) {
+    RootReader hold;
     int rfd;
     int r = root_fd(root, &rfd);
     if (r != PHAL_OK) return r;
@@ -260,6 +276,7 @@ int file_remove(int32_t root, const char* path) {
 }
 
 int dir_create(int32_t root, const char* path) {
+    RootReader hold;
     int rfd;
     int r = root_fd(root, &rfd);
     if (r != PHAL_OK) return r;
@@ -272,12 +289,16 @@ int dir_create(int32_t root, const char* path) {
 }
 
 int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user) {
-    int rfd;
-    int r = root_fd(root, &rfd);
-    if (r != PHAL_OK) return r;
-    if ((r = check_path(path, true)) != PHAL_OK) return r;
-    if (!fn) return PHAL_ERR_INVALID;
-    const int dir = open_dir(rfd, path, false);
+    int r;
+    int dir;
+    {
+        RootReader hold;  // released before the callbacks, which may call file functions
+        int rfd;
+        if ((r = root_fd(root, &rfd)) != PHAL_OK) return r;
+        if ((r = check_path(path, true)) != PHAL_OK) return r;
+        if (!fn) return PHAL_ERR_INVALID;
+        dir = open_dir(rfd, path, false);
+    }
     if (dir < 0) return dir;
     DIR* d = fdopendir(dir);
     if (!d) {
@@ -293,11 +314,16 @@ int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user) {
             break;
         }
         const char* name = entry->d_name;
-        if (std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0) continue;
-        struct stat st;
-        if (fstatat(dirfd(d), name, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;  // gone meanwhile
-        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;  // symlinks, special files
-        if (fn(user, name, S_ISDIR(st.st_mode) ? 1u : 0u) != 0) break;
+        // Skips ".", ".." and names no file call accepts (e.g. with a backslash).
+        if (check_path(name, false) != PHAL_OK) continue;
+        unsigned char type = entry->d_type;
+        if (type == DT_UNKNOWN) {  // the filesystem doesn't say; ask
+            struct stat st;
+            if (fstatat(dirfd(d), name, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;  // gone meanwhile
+            type = S_ISREG(st.st_mode) ? DT_REG : S_ISDIR(st.st_mode) ? DT_DIR : DT_UNKNOWN;
+        }
+        if (type != DT_REG && type != DT_DIR) continue;  // symlinks, special files
+        if (fn(user, name, type == DT_DIR ? 1u : 0u) != 0) break;
     }
     closedir(d);
     return r;
@@ -314,7 +340,10 @@ extern "C" int anqa_host_set_root(int32_t root, const char* path) {
         } while (fd < 0 && errno == EINTR);
         if (fd < 0) return anqa::error_from_errno(errno);
     }
-    const int old = anqa::g_roots[root].exchange(fd);
+    pthread_rwlock_wrlock(&anqa::g_roots_lock);  // waits for file calls using the old fd
+    const int old = anqa::g_roots[root];
+    anqa::g_roots[root] = fd;
     if (old >= 0) close(old);
+    pthread_rwlock_unlock(&anqa::g_roots_lock);
     return PHAL_OK;
 }
