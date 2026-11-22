@@ -74,6 +74,7 @@ void check_log(const phal_api* api) {
     api->log(-1, "too low");
     api->log(PHAL_LOG_INFO, nullptr);
     phal_logf(api, PHAL_LOG_WARN, "%d pads", 2);
+    phal_logf(api, PHAL_LOG_INFO, "two\nlines\r\n");  // still one line, breaks escaped
 
     std::fflush(stderr);
     dup2(saved, fileno(stderr));
@@ -85,7 +86,7 @@ void check_log(const phal_api* api) {
     std::fclose(capture);
     CHECK_EQ(logged,
              "[D] debug\n[I] info\n[W] warn\n[E] error\n[E] too high\n[E] too low\n"
-             "[I] (null)\n[W] 2 pads\n");
+             "[I] (null)\n[W] 2 pads\n[I] two\\nlines\\r\\n\n");
 }
 #endif
 

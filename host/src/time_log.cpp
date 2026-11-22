@@ -4,7 +4,9 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
+#include <string>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -43,6 +45,16 @@ void log(int32_t level, const char* message) {
     __android_log_write(kPriority[level], "anqa", message);
 #else
     static constexpr char kLetter[] = "DIWE";
+    // Keep one call on one line: embedded line breaks are written as \n and \r.
+    std::string line;
+    if (std::strpbrk(message, "\r\n")) {
+        for (const char* c = message; *c; ++c) {
+            if (*c == '\n') line += "\\n";
+            else if (*c == '\r') line += "\\r";
+            else line += *c;
+        }
+        message = line.c_str();
+    }
     // One call per line: stdio locks the stream, so lines from different threads don't mix.
     std::fprintf(stderr, "[%c] %s\n", kLetter[level], message);
 #endif
