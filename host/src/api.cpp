@@ -1,7 +1,8 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: time and logging #26, files #27, fibers #28/#29, threads #31, video #34,
-// audio #36, input #37.
+// builds it: files #27, fibers #28/#29, threads #31, video #34, audio #36, input #37.
+// Done: time and logging (time_log.cpp).
 #include "anqa_host.h"
+#include "host_internal.h"
 
 #include <algorithm>
 #include <cstring>
@@ -25,10 +26,6 @@ int unsupported_sized(T* out) {
     }
     return kUnsupported;
 }
-
-void log_placeholder(int32_t, const char*) {}
-uint64_t time_ns_placeholder() { return 0; }
-void sleep_ns_placeholder(uint64_t) {}
 
 int file_open_placeholder(int32_t, const char*, uint32_t, phal_file** out) { return unsupported_out(out); }
 int64_t file_read_at_placeholder(phal_file*, uint64_t, void*, uint64_t) { return kUnsupported; }
@@ -67,9 +64,9 @@ int input_pad_placeholder(uint32_t, phal_pad* out) { return unsupported_sized(ou
 constexpr phal_api kApi = {
     .abi_version = PHAL_ABI_VERSION,
     .size = sizeof(phal_api),
-    .log = log_placeholder,
-    .time_ns = time_ns_placeholder,
-    .sleep_ns = sleep_ns_placeholder,
+    .log = anqa::log,
+    .time_ns = anqa::time_ns,
+    .sleep_ns = anqa::sleep_ns,
     .file_open = file_open_placeholder,
     .file_read_at = file_read_at_placeholder,
     .file_write_at = file_write_at_placeholder,
