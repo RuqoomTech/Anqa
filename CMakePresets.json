@@ -12,8 +12,9 @@
     },
     {
       "name": "linux-debug",
-      "displayName": "Host debug (Clang). Also runs on Windows with Clang and Ninja",
+      "displayName": "Host debug (Clang, Linux only; on Windows run it in WSL)",
       "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_C_COMPILER": "clang",

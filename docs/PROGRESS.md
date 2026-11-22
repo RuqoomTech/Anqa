@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-Local code review before every merge ([#52](https://github.com/RuqoomTech/Anqa/issues/52)), branch `phase1/review-rule`, [PR #53](https://github.com/RuqoomTech/Anqa/pull/53) open.
+Host library skeleton and check.h ([#25](https://github.com/RuqoomTech/Anqa/issues/25)), branch `phase1/host-skeleton`, [PR #54](https://github.com/RuqoomTech/Anqa/pull/54) open.
 
 ## Done
 | Date | Task | PR |
@@ -27,24 +27,26 @@ Local code review before every merge ([#52](https://github.com/RuqoomTech/Anqa/i
 | 2026-11-19 | ADR 0008: platform Vulkan headers, validation layers 1.4.363.1 in debug APKs only (pinned by hash), lavapipe, aarch64 cross build + qemu in CI; floating Ubuntu packages documented after Codex review (#22) | [#49](https://github.com/RuqoomTech/Anqa/pull/49) (merged) |
 | 2026-11-19 | ADR 0009: in-house check.h for C++; JUnit 6.1.3 and org.json 20260814 test-only for the launcher; no instrumented tests; per-target test builds clarified after Codex review (#23) | [#50](https://github.com/RuqoomTech/Anqa/pull/50) (merged) |
 | 2026-11-19 | `phal.h` and `rt_plugin.h` (ABI v1, 30 host functions), C11 and C++20 ABI tests with layout asserts; host CI installs libvulkan-dev; loader check uses the fixed v1 size and `RT_HAS` after Codex review (#24) | [#51](https://github.com/RuqoomTech/Anqa/pull/51) (merged) |
-| 2026-11-19 | Merge rule in CLAUDE.md: `/code-review` on every PR before Claude merges it, on the owner's request (#52) | [#53](https://github.com/RuqoomTech/Anqa/pull/53) (open) |
+| 2026-11-19 | Merge rule in CLAUDE.md: `/code-review` on every PR before Claude merges it, on the owner's request (#52) | [#53](https://github.com/RuqoomTech/Anqa/pull/53) (merged) |
+| 2026-11-22 | `anqa_host` static library with a placeholder `phal_api` table, `check.h`, check self-test and API test; `linux-debug` is Linux-only and runs in WSL (#25) | [#54](https://github.com/RuqoomTech/Anqa/pull/54) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #25 host skeleton and check.h (needs WSL2), #26 timing/logging, #27 files/saves.
+1. #26 timing/logging, #27 files/saves.
 2. #28 to #32: fibers x86-64 and AArch64, qemu CI job, thread pool, plugin loader.
 3. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
 4. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
 
 ## Blockers
-- #25 onward needs WSL2 Ubuntu on the dev machine; still not installed on 2026-11-19. Owner runs `wsl --install -d Ubuntu-24.04` in an admin terminal and reboots.
 - #40 onward needs the S26 Ultra connected with USB debugging; #45 also needs a Bluetooth controller.
 
 ## Notes for the next session
-- The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3. WSL is not installed.
+- The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3, plus WSL2 Ubuntu 24.04 (Clang 18.1.3, CMake 3.28, Ninja 1.11, Python 3.12, libvulkan-dev; same Clang as CI).
 - Installed 2026-11-19 (owner approved, Android SDK License accepted): Temurin JDK 17.0.21; Android SDK at `%LOCALAPPDATA%\Android\Sdk` with cmdline-tools 23.0, platform-tools, `platforms;android-36`, `build-tools;37.0.0`, NDK 30.0.16248370. User env vars JAVA_HOME, ANDROID_HOME, ANDROID_NDK_HOME are set (open a new shell to pick them up).
 - cmdline-tools 23 deprecates `sdkmanager`; use `android --sdk=<path> sdk install <pkg/version>` (paths use `/`, e.g. `ndk/30.0.16248370`).
-- The `linux-debug` preset has no host condition on purpose: it builds and tests on this Windows box with MSYS2 Clang. Real Linux runs in CI (#7).
+- `linux-debug` only runs on Linux (preset condition, #25). From Windows, run it in WSL on this same checkout:
+  `wsl -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Users/Dell/Documents/GitHub/anqa && cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --preset linux-debug'`.
+  `build/linux-debug` now belongs to WSL; Windows keeps using `build/android-arm64`. The MSYS2 Vulkan headers are no longer needed for the host build.
 - `android-arm64` builds locally (arm64 ELF for Android 29, NDK r30).
 - AGP 9.5.1 auto-installed `build-tools;36.0.0` (its default); 37.0.0 is unused for now.
 - AGP 9 compiles Kotlin itself: don't add the `org.jetbrains.kotlin.android` plugin. Kotlin compiles in-process (`gradle.properties`) because the Kotlin daemon can't connect on this box.
