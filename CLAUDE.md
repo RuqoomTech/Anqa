@@ -43,6 +43,7 @@ recompilers/<console>/ | manifests/ | tools/ | docs/decisions/ | branding/ | tes
 - UI strings in Arabic and English; layouts must be RTL-correct.
 
 ## Commands (created in Phase 0)
+On Windows, run the host build and tests inside WSL Ubuntu (docs/PROGRESS.md notes).
 - Host build:     cmake --preset linux-debug && cmake --build --preset linux-debug
 - Android build:  ./gradlew :launcher:assembleDebug
 - Tests:          ctest --preset linux-debug
