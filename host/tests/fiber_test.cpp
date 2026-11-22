@@ -1,6 +1,7 @@
 // phal fibers through the host table (x86-64): ping-pong order and fiber_current, callee-saved
 // registers and FP control state kept per fiber, stack alignment and size, the guard page,
-// misuse that must abort, fibers on two threads at once, and freeing fibers.
+// misuse that must abort, fibers on two threads at once, a fiber resumed on another thread,
+// and freeing fibers.
 #include "anqa_host.h"
 #include "check.h"
 
@@ -288,6 +289,7 @@ int child_signal(void (*body)()) {
     if (pid == 0) {
         const rlimit no_core = {0, 0};
         setrlimit(RLIMIT_CORE, &no_core);
+        alarm(10);  // a hang ends as SIGALRM, not the expected signal
         body();
         _exit(0);
     }
@@ -306,6 +308,15 @@ void returns(void*) {}
 void destroys_itself(void*) {
     api->fiber_destroy(api->fiber_current());
     for (;;) api->fiber_switch(g_main);
+}
+
+// For the cross-thread death tests (each runs in its own child process).
+std::atomic<phal_fiber*> g_published{nullptr};
+phal_fiber* volatile g_other_home = nullptr;
+
+void publish_and_wait(void*) {
+    g_published = api->fiber_current();
+    for (;;) pause();
 }
 
 void destroys_thread_fiber(void*) {
@@ -351,18 +362,73 @@ void check_death() {
         });
         t.join();
     }), SIGABRT);
-    CHECK_EQ(child_signal([] {  // another thread's running fiber
-        static std::atomic<phal_fiber*> other{nullptr};
+    CHECK_EQ(child_signal([] {  // a fiber another thread is running
         std::thread t([] {
             phal_fiber* mine = nullptr;
+            phal_fiber* busy = nullptr;
             if (api->fiber_from_thread(&mine) != PHAL_OK) return;
-            other = mine;
-            for (;;) pause();
+            if (api->fiber_create(0, publish_and_wait, nullptr, &busy) == PHAL_OK)
+                api->fiber_switch(busy);
         });
         t.detach();
-        while (!other) std::this_thread::yield();
-        api->fiber_switch(other);
+        while (!g_published) std::this_thread::yield();
+        api->fiber_switch(g_published);
     }), SIGABRT);
+    CHECK_EQ(child_signal([] {  // another thread's own fiber, suspended
+        std::thread t([] {
+            phal_fiber* mine = nullptr;
+            phal_fiber* away = nullptr;
+            if (api->fiber_from_thread(&mine) != PHAL_OK) return;
+            g_other_home = mine;
+            if (api->fiber_create(0, publish_and_wait, nullptr, &away) == PHAL_OK)
+                api->fiber_switch(away);
+        });
+        t.detach();
+        while (!g_published) std::this_thread::yield();  // the thread has left its own fiber
+        api->fiber_switch(g_other_home);
+    }), SIGABRT);
+}
+
+// ---- A fiber suspended on one thread and resumed on another ----
+struct Migrant {
+    phal_fiber* self = nullptr;
+    phal_fiber* home = nullptr;  // the thread fiber to go back to
+    std::thread::id ran_on[2];
+    int runs = 0;
+    bool current_ok = true;
+};
+
+void migrant(void* user) {
+    auto* m = static_cast<Migrant*>(user);
+    for (;;) {
+        if (api->fiber_current() != m->self) m->current_ok = false;
+        if (m->runs < 2) m->ran_on[m->runs] = std::this_thread::get_id();
+        ++m->runs;
+        api->fiber_switch(m->home);
+    }
+}
+
+void check_migration() {
+    Migrant m;
+    CHECK_EQ(api->fiber_create(0, migrant, &m, &m.self), PHAL_OK);
+    if (!m.self) return;
+    std::thread::id ids[2];
+    bool home_ok[2] = {false, false};
+    for (int t = 0; t < 2; ++t) {  // one thread after the other, the same fiber
+        std::thread th([&, t] {
+            ids[t] = std::this_thread::get_id();
+            if (api->fiber_from_thread(&m.home) != PHAL_OK) return;
+            api->fiber_switch(m.self);
+            home_ok[t] = api->fiber_current() == m.home;
+            api->fiber_destroy(m.home);
+        });
+        th.join();
+    }
+    CHECK_EQ(m.runs, 2);
+    CHECK(m.current_ok);
+    CHECK(home_ok[0] && home_ok[1]);
+    CHECK(m.ran_on[0] == ids[0] && m.ran_on[1] == ids[1]);
+    api->fiber_destroy(m.self);  // idle, so any thread may free it
 }
 
 // ---- Two threads, each with its own fibers ----
@@ -400,6 +466,7 @@ int main() {
     check_destroy();
     check_death();
     check_threads();
+    check_migration();
 
     api->fiber_destroy(g_main);  // the main thread is a plain thread again
     CHECK(api->fiber_current() == nullptr);

@@ -187,10 +187,12 @@ typedef struct phal_api {
     int (*thread_pin_current)(int32_t core); /* pins the calling thread to PHAL_CORE_* */
     uint32_t (*cpu_count)(int32_t core);   /* cores of that kind; PHAL_CORE_ANY = all */
 
-    /* Fibers. Each call acts on the calling thread's fibers only. A new fiber starts with the
+    /* Fibers. A fiber from fiber_create may be resumed on any thread that has called
+     * fiber_from_thread; a thread's own fiber only on that thread. A new fiber starts with the
      * default floating-point control state (round to nearest, exceptions masked); each fiber
      * keeps its own. Misuse logs an error and aborts: switching before fiber_from_thread, to
-     * NULL or to a fiber running on another thread, or destroying a running fiber. */
+     * NULL, to a fiber running on another thread or to another thread's own fiber, or
+     * destroying a running fiber. */
     /* Call before the thread's first switch; calling again returns the same fiber. */
     int (*fiber_from_thread)(phal_fiber** out);
     /* stack_size 0 means 256 KiB; it is rounded up to whole pages, plus a guard page. */
