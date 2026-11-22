@@ -43,7 +43,7 @@ jobs:
         run: |
           cmake --preset android-arm64
           cmake --build --preset android-arm64
-          file build/android-arm64/host/host_smoke_test | tee /dev/stderr | grep -q "ARM aarch64"
+          file build/android-arm64/host/host_api_test | tee /dev/stderr | grep -q "ARM aarch64"
 
       - name: Launcher APK
         run: ./gradlew :launcher:assembleDebug
