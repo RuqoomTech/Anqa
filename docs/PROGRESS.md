@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-Fibers: x86-64 context switch ([#28](https://github.com/RuqoomTech/Anqa/issues/28)), branch `phase1/fibers-x86-64`, PR open.
+Fibers: x86-64 context switch ([#28](https://github.com/RuqoomTech/Anqa/issues/28)), branch `phase1/fibers-x86-64`, [PR #57](https://github.com/RuqoomTech/Anqa/pull/57) open.
 
 ## Done
 | Date | Task | PR |
@@ -31,7 +31,7 @@ Fibers: x86-64 context switch ([#28](https://github.com/RuqoomTech/Anqa/issues/2
 | 2026-11-22 | `anqa_host` static library with a placeholder `phal_api` table, `check.h`, check self-test and API test; `linux-debug` is Linux-only and runs in WSL (#25); placeholders clear sized outputs and check.h hardened after Codex review and `/code-review` | [#54](https://github.com/RuqoomTech/Anqa/pull/54) (merged) |
 | 2026-11-22 | `time_ns` (CLOCK_MONOTONIC), `sleep_ns` (absolute deadline, survives signals), `log` (stderr lines on Linux, logcat tag `anqa` on Android, bad level as ERROR, NULL as "(null)"); time/log test with 30 s timeout (#26); line breaks escaped, no allocation, retried writes after Codex review and two `/code-review` runs | [#55](https://github.com/RuqoomTech/Anqa/pull/55) (merged) |
 | 2026-11-22 | Files: `anqa_host_set_root` (SAVES = the running game's own directory), paths walked from each open root with `openat(O_NOFOLLOW)`; `..`, absolute paths and every symlink inside a root refused; DATA and IMPORTS read-only; positional I/O safe across threads; files test (#27); root lock, listed-name filter, fd limits as NO_MEMORY and write-only handles after two `/code-review` runs and Codex review | [#56](https://github.com/RuqoomTech/Anqa/pull/56) (merged) |
-| 2026-11-22 | Fibers on x86-64: own SysV switch in assembly (rbx, rbp, r12-r15, MXCSR, x87 control word), mmap stacks with a guard page, new fibers start with default FP control, misuse logs and aborts, a thread fiber can be destroyed to turn the thread back; arm64 keeps placeholders until #29; fiber test with death tests (#28) | (open) |
+| 2026-11-22 | Fibers on x86-64: own SysV switch in assembly (rbx, rbp, r12-r15, MXCSR, x87 control word), mmap stacks with a guard page, new fibers start with default FP control, misuse logs and aborts, a thread fiber can be destroyed to turn the thread back; arm64 keeps placeholders until #29; fiber test with death tests (#28) | [#57](https://github.com/RuqoomTech/Anqa/pull/57) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
