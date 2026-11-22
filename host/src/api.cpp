@@ -1,6 +1,7 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: fibers #28/#29, threads #31, video #34, audio #36, input #37.
-// Done: time and logging (time_log.cpp), files (files.cpp).
+// builds it: threads #31, video #34, audio #36, input #37.
+// Done: time and logging (time_log.cpp), files (files.cpp), fibers (fiber.cpp; x86-64 only
+// until #29).
 #include "anqa_host.h"
 #include "host_internal.h"
 
@@ -31,12 +32,6 @@ int thread_create_placeholder(phal_thread_fn, void*, const char*, int32_t, phal_
 int thread_join_placeholder(phal_thread*) { return kUnsupported; }
 int thread_pin_current_placeholder(int32_t) { return kUnsupported; }
 uint32_t cpu_count_placeholder(int32_t) { return 0; }
-
-int fiber_from_thread_placeholder(phal_fiber** out) { return unsupported_out(out); }
-int fiber_create_placeholder(size_t, phal_fiber_fn, void*, phal_fiber** out) { return unsupported_out(out); }
-void fiber_switch_placeholder(phal_fiber*) {}
-phal_fiber* fiber_current_placeholder() { return nullptr; }
-void fiber_destroy_placeholder(phal_fiber*) {}
 
 const phal_vulkan* video_vulkan_placeholder() { return nullptr; }
 int video_configure_placeholder(uint32_t, uint32_t) { return kUnsupported; }
@@ -70,11 +65,11 @@ constexpr phal_api kApi = {
     .thread_join = thread_join_placeholder,
     .thread_pin_current = thread_pin_current_placeholder,
     .cpu_count = cpu_count_placeholder,
-    .fiber_from_thread = fiber_from_thread_placeholder,
-    .fiber_create = fiber_create_placeholder,
-    .fiber_switch = fiber_switch_placeholder,
-    .fiber_current = fiber_current_placeholder,
-    .fiber_destroy = fiber_destroy_placeholder,
+    .fiber_from_thread = anqa::fiber_from_thread,
+    .fiber_create = anqa::fiber_create,
+    .fiber_switch = anqa::fiber_switch,
+    .fiber_current = anqa::fiber_current,
+    .fiber_destroy = anqa::fiber_destroy,
     .video_vulkan = video_vulkan_placeholder,
     .video_configure = video_configure_placeholder,
     .video_begin_frame = video_begin_frame_placeholder,

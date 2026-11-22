@@ -3,7 +3,12 @@
 # libvulkan-dev on Linux (ADR 0008).
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
-add_library(anqa_host STATIC src/api.cpp src/files.cpp src/time_log.cpp)
+add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/time_log.cpp)
+# The fiber switch is per architecture; AArch64 comes in #29, until then fibers refuse there.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+  target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
+  set(ANQA_FIBER_TEST_ASM tests/fiber_regs_x86_64.S)
+endif()
 target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 find_package(Threads REQUIRED)
@@ -24,6 +29,13 @@ foreach(test host_check_test host_api_test host_time_log_test host_files_test)
 endforeach()
 # A broken clock can make sleeps never end; fail instead of hanging CI.
 set_tests_properties(host_time_log_test PROPERTIES TIMEOUT 30)
+if(ANQA_FIBER_TEST_ASM)
+  add_executable(host_fiber_test tests/fiber_test.cpp ${ANQA_FIBER_TEST_ASM})
+  target_link_libraries(host_fiber_test PRIVATE anqa_host)
+  target_compile_options(host_fiber_test PRIVATE ${ANQA_WARNINGS})
+  add_test(NAME host_fiber_test COMMAND host_fiber_test)
+  set_tests_properties(host_fiber_test PROPERTIES TIMEOUT 30)  # a broken switch can hang
+endif()
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)

@@ -19,4 +19,10 @@ int file_remove(int32_t root, const char* path);
 int dir_create(int32_t root, const char* path);
 int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user);
 
+int fiber_from_thread(phal_fiber** out);
+int fiber_create(size_t stack_size, phal_fiber_fn fn, void* user, phal_fiber** out);
+void fiber_switch(phal_fiber* to);
+phal_fiber* fiber_current();
+void fiber_destroy(phal_fiber* f);
+
 }  // namespace anqa
