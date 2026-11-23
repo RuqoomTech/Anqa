@@ -13,6 +13,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <string>
 #include <vector>
 
 #define ANQA_VK_INSTANCE_FNS(X)                                                          \
@@ -78,7 +79,7 @@ Video* g_video = nullptr;
 // Since the process started, so errors reported while video stops still count at the next start.
 std::atomic<uint64_t> g_validation_errors{0};
 
-void logf(int32_t level, const char* fmt, ...) {
+void log_line(int32_t level, const char* fmt, ...) {
     char line[1024];
     va_list args;
     va_start(args, fmt);
@@ -89,7 +90,7 @@ void logf(int32_t level, const char* fmt, ...) {
 
 int vk_result(VkResult r, const char* what) {
     if (r == VK_SUCCESS) return PHAL_OK;
-    logf(PHAL_LOG_ERROR, "video: %s failed (VkResult %d)", what, static_cast<int>(r));
+    log_line(PHAL_LOG_ERROR, "video: %s failed (VkResult %d)", what, static_cast<int>(r));
     switch (r) {
     case VK_ERROR_DEVICE_LOST: return PHAL_ERR_DEVICE_LOST;
     case VK_ERROR_OUT_OF_HOST_MEMORY:
@@ -111,7 +112,12 @@ VKAPI_ATTR VkBool32 VKAPI_CALL on_validation(VkDebugUtilsMessageSeverityFlagBits
     // The loader's own warnings (e.g. every driver VK_LOADER_DRIVERS_SELECT skips) are noise.
     if (!error && type == VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT) return VK_FALSE;
     const char* message = data && data->pMessage ? data->pMessage : "(no message)";
-    logf(error ? PHAL_LOG_ERROR : PHAL_LOG_WARN, "vulkan: %s", message);
+    try {
+        // Whole: validation messages often run past a fixed buffer, VUID details at the end.
+        anqa::log(error ? PHAL_LOG_ERROR : PHAL_LOG_WARN, (std::string("vulkan: ") + message).c_str());
+    } catch (const std::bad_alloc&) {
+        anqa::log(error ? PHAL_LOG_ERROR : PHAL_LOG_WARN, message);
+    }
     return VK_FALSE;
 }
 
@@ -257,17 +263,18 @@ int create_frame(Video& v, uint32_t width, uint32_t height) {
     return PHAL_OK;
 }
 
-// Tears down whatever start_headless got to, in reverse order.
+// Tears down whatever start_headless got to, in reverse order. Start can stop half-way
+// through loading functions, so every call checks its pointer.
 void destroy(Video* v) {
     if (v->vk.device) {
-        v->vkDeviceWaitIdle(v->vk.device);
-        destroy_frame(*v);
+        if (v->vkDeviceWaitIdle) v->vkDeviceWaitIdle(v->vk.device);
+        destroy_frame(*v);  // frame objects exist only once every function loaded
         if (v->fence) v->vkDestroyFence(v->vk.device, v->fence, nullptr);
         if (v->pool) v->vkDestroyCommandPool(v->vk.device, v->pool, nullptr);
-        v->vkDestroyDevice(v->vk.device, nullptr);
+        if (v->vkDestroyDevice) v->vkDestroyDevice(v->vk.device, nullptr);
     }
     if (v->messenger) v->destroy_messenger(v->vk.instance, v->messenger, nullptr);
-    if (v->vk.instance) v->vkDestroyInstance(v->vk.instance, nullptr);
+    if (v->vk.instance && v->vkDestroyInstance) v->vkDestroyInstance(v->vk.instance, nullptr);
     if (v->lib) dlclose(v->lib);
     delete v;
 }
@@ -275,7 +282,7 @@ void destroy(Video* v) {
 int start(Video& v) {
     v.lib = dlopen(kLoader, RTLD_NOW | RTLD_LOCAL);
     if (!v.lib) {
-        logf(PHAL_LOG_WARN, "video: no Vulkan loader: %s", dlerror());
+        log_line(PHAL_LOG_WARN, "video: no Vulkan loader: %s", dlerror());
         return PHAL_ERR_UNSUPPORTED;
     }
     v.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(v.lib, "vkGetInstanceProcAddr"));
@@ -288,7 +295,7 @@ int start(Video& v) {
     uint32_t version = VK_API_VERSION_1_0;
     if (version_fn) version_fn(&version);
     if (!layers_fn || !extensions_fn || version < VK_API_VERSION_1_1) {
-        logf(PHAL_LOG_WARN, "video: the Vulkan loader has no Vulkan 1.1");
+        log_line(PHAL_LOG_WARN, "video: the Vulkan loader has no Vulkan 1.1");
         return PHAL_ERR_UNSUPPORTED;
     }
 
@@ -299,7 +306,7 @@ int start(Video& v) {
     if (has_layer(layers_fn, kValidationLayer)) {
         layer = kValidationLayer;
     } else {
-        logf(PHAL_LOG_WARN, "video: %s is not installed; running without validation", kValidationLayer);
+        log_line(PHAL_LOG_WARN, "video: %s is not installed; running without validation", kValidationLayer);
     }
 #endif
     if (layer) {
@@ -333,7 +340,6 @@ int start(Video& v) {
     if (!create_instance) return PHAL_ERR_UNSUPPORTED;
     int r = vk_result(create_instance(&ici, nullptr, &v.vk.instance), "vkCreateInstance");
     if (r != PHAL_OK) return r;
-    v.validation = layer != nullptr;
 
 #define ANQA_VK_LOAD_INSTANCE(name) \
     v.name = reinterpret_cast<PFN_##name>(v.gipa(v.vk.instance, #name)); \
@@ -351,6 +357,9 @@ int start(Video& v) {
             if (r != PHAL_OK) return r;
         }
     }
+    // "On" only when errors are counted, so a test can't pass validation it never saw.
+    v.validation = v.messenger != VK_NULL_HANDLE;
+    if (layer && !v.validation) log_line(PHAL_LOG_WARN, "video: validation layer without debug_utils; errors not counted");
 
     // The first Vulkan 1.1 device with a graphics queue (graphics queues also do transfers).
     uint32_t count = 0;
@@ -378,7 +387,7 @@ int start(Video& v) {
         if (v.vk.physical_device) break;
     }
     if (!v.vk.physical_device) {
-        logf(PHAL_LOG_WARN, "video: no Vulkan 1.1 device with a graphics queue");
+        log_line(PHAL_LOG_WARN, "video: no Vulkan 1.1 device with a graphics queue");
         return PHAL_ERR_UNSUPPORTED;
     }
     v.vkGetPhysicalDeviceMemoryProperties(v.vk.physical_device, &v.memory);
@@ -424,7 +433,7 @@ int start(Video& v) {
     v.vk.api_version = VK_API_VERSION_1_1;
     v.vk.get_instance_proc_addr = v.gipa;
     const uint32_t dv = v.props.driverVersion;
-    logf(PHAL_LOG_INFO, "video: %s, driver %u.%u.%u (0x%08x), validation %s", v.props.deviceName,
+    log_line(PHAL_LOG_INFO, "video: %s, driver %u.%u.%u (0x%08x), validation %s", v.props.deviceName,
          dv >> 22, (dv >> 12) & 0x3ff, dv & 0xfff, dv, v.validation ? "on" : "off");
     return PHAL_OK;
 }
@@ -467,8 +476,12 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
     if (!g_video || !g_video->in_frame) return PHAL_ERR_STATE;
     if (!cmds || count == 0) return PHAL_ERR_INVALID;
     Video& v = *g_video;
-    v.submit.assign(cmds, cmds + count);
-    v.submit.push_back(v.copy);
+    try {
+        v.submit.assign(cmds, cmds + count);
+        v.submit.push_back(v.copy);
+    } catch (const std::bad_alloc&) {
+        return PHAL_ERR_NO_MEMORY;  // still in the frame: the plugin may retry
+    }
     VkSubmitInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = static_cast<uint32_t>(v.submit.size());
@@ -482,10 +495,12 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
     int r = vk_result(vr, "vkQueueSubmit");
     if (r != PHAL_OK) return r;
     // Headless: wait for the frame and its copy. With a swapchain (#35) this becomes the present.
-    r = vk_result(v.vkWaitForFences(v.vk.device, 1, &v.fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
-    if (r != PHAL_OK) return r;
-    r = vk_result(v.vkResetFences(v.vk.device, 1, &v.fence), "vkResetFences");
-    if (r != PHAL_OK) return r;
+    // If the wait or reset fails the fence can't be reused, so no later frame could be
+    // submitted: report the device as lost, and the runtime shuts down (phal.h).
+    if (vk_result(v.vkWaitForFences(v.vk.device, 1, &v.fence, VK_TRUE, UINT64_MAX), "vkWaitForFences") != PHAL_OK ||
+        vk_result(v.vkResetFences(v.vk.device, 1, &v.fence), "vkResetFences") != PHAL_OK) {
+        return PHAL_ERR_DEVICE_LOST;
+    }
     if (!v.coherent) {
         VkMappedMemoryRange range{};
         range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
@@ -512,7 +527,12 @@ extern "C" int anqa_host_video_start_headless(void) {
     if (g_video) return PHAL_ERR_STATE;
     Video* v = new (std::nothrow) Video;
     if (!v) return PHAL_ERR_NO_MEMORY;
-    const int r = start(*v);
+    int r;
+    try {
+        r = start(*v);
+    } catch (const std::bad_alloc&) {  // the device and layer lists; never through the C API
+        r = PHAL_ERR_NO_MEMORY;
+    }
     if (r != PHAL_OK) {
         destroy(v);
         return r;
