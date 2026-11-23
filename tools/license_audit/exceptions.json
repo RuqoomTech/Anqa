@@ -1,1 +1,8 @@
-[]
+[
+  {"path": "third_party/SDL/src/hidapi/LICENSE.txt", "license": "BSD-3-Clause", "reason": "hidapi is GPL-3.0 OR BSD-3-Clause OR original; we use BSD-3-Clause (LICENSE-bsd.txt)", "adr": "0007"},
+  {"path": "third_party/SDL/src/hidapi/LICENSE-gpl3.txt", "license": "BSD-3-Clause", "reason": "GPL option of the hidapi tri-license; not the one we use", "adr": "0007"},
+  {"path": "third_party/SDL/src/hidapi/LICENSE-orig.txt", "license": "BSD-3-Clause", "reason": "original-license option of the hidapi tri-license; not the one we use", "adr": "0007"},
+  {"path": "third_party/SDL/test/COPYING", "license": "public domain", "reason": "SDL test programs, never built", "adr": "0007"},
+  {"path": "third_party/SDL/cmake/GetGitRevisionDescription.cmake", "license": "BSL-1.0", "reason": "CMake helper run at configure time only, nothing ships", "adr": "0007"},
+  {"path": "third_party/SDL/cmake/GetGitRevisionDescription.cmake.in", "license": "BSL-1.0", "reason": "template for the configure-time helper above, nothing ships", "adr": "0007"}
+]
