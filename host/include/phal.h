@@ -193,7 +193,8 @@ typedef struct phal_api {
      * slowest group, BIG every faster one; if they all run at one speed, or it can't tell,
      * every core is both. No class is empty. PHAL_CORE_ANY means every online core. The
      * system may let the app use only some cores (on Android this follows the app's state);
-     * a pin then covers the class's cores it may use. */
+     * a pin then covers the class's cores it may use. On older kernels a later change of
+     * those cores can reset a thread's pin to all of them. */
     /* NULL or "" keeps the creator's name; longer than 15 bytes, it is cut at a UTF-8
      * character boundary. The new thread pins itself to `core` before fn runs; if none of
      * those cores is usable, it logs a warning and keeps its creator's cores. */
@@ -203,7 +204,8 @@ typedef struct phal_api {
     /* Pins the calling thread to PHAL_CORE_*; PHAL_ERR_UNSUPPORTED if none of those cores is
      * usable now. */
     int (*thread_pin_current)(int32_t core);
-    uint32_t (*cpu_count)(int32_t core);   /* cores of that kind; 0 for an unknown kind */
+    /* The device's online cores of that kind, usable now or not; 0 for an unknown kind. */
+    uint32_t (*cpu_count)(int32_t core);
 
     /* Fibers. A fiber from fiber_create may be resumed on any thread that has called
      * fiber_from_thread; a thread's own fiber only on that thread. Hand a fiber to another

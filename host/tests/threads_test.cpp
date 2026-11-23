@@ -1,6 +1,7 @@
 // phal threads: the sysfs CPU-list parser and core classes on fixture directories, argument
 // errors, create and join on every core class, thread names, pinning (sched_getcpu reports
 // the pinned CPU), and joining from the thread itself.
+#include "affinity.h"
 #include "anqa_host.h"
 #include "check.h"
 #include "host_internal.h"
@@ -17,27 +18,10 @@ namespace {
 const phal_api* api;
 cpu_set_t g_start;  // the test's affinity before anything pinned it
 
-std::string cpus(const cpu_set_t& set) {  // "0,1,6" for messages and comparisons
-    std::string s;
-    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-        if (!CPU_ISSET(cpu, &set)) continue;
-        if (!s.empty()) s += ',';
-        s += std::to_string(cpu);
-    }
-    return s;
-}
-
 cpu_set_t make_set(std::initializer_list<int> list) {
     cpu_set_t s;
     CPU_ZERO(&s);
     for (int cpu : list) CPU_SET(cpu, &s);
-    return s;
-}
-
-cpu_set_t current_affinity() {
-    cpu_set_t s;
-    CPU_ZERO(&s);
-    sched_getaffinity(0, sizeof s, &s);
     return s;
 }
 
@@ -137,25 +121,6 @@ void check_counts() {
     }
 }
 
-// Pinned to a class: inside it, and covering every CPU of it this test could use at start.
-// The kernel may trim a pin to the process's cpuset, so the rest of the class may be missing.
-bool pinned_to(const cpu_set_t& now, const cpu_set_t& cls) {
-    cpu_set_t t;
-    CPU_AND(&t, &now, &cls);
-    if (CPU_COUNT(&now) == 0 || !CPU_EQUAL(&t, &now)) {
-        std::fprintf(stderr, "affinity %s is not inside %s\n", cpus(now).c_str(), cpus(cls).c_str());
-        return false;
-    }
-    cpu_set_t usable, covered;
-    CPU_AND(&usable, &cls, &g_start);
-    CPU_AND(&covered, &usable, &now);
-    if (!CPU_EQUAL(&covered, &usable)) {
-        std::fprintf(stderr, "affinity %s misses part of %s\n", cpus(now).c_str(), cpus(usable).c_str());
-        return false;
-    }
-    return true;
-}
-
 int first_cpu(const cpu_set_t& set) {
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
         if (CPU_ISSET(cpu, &set)) return cpu;
@@ -174,8 +139,8 @@ void check_create_join() {
         CHECK_EQ(api->thread_create(record, &seen, "worker", k.core, &t), PHAL_OK);
         if (!t) continue;
         CHECK_EQ(api->thread_join(t), PHAL_OK);
-        CHECK(pinned_to(seen.mask, *k.set));
-        CHECK(seen.cpu >= 0 && CPU_ISSET(seen.cpu, k.set));
+        CHECK(pinned_to(seen.mask, *k.set, g_start, g_start));
+        CHECK(seen.cpu >= 0 && CPU_ISSET(seen.cpu, &seen.mask));
         CHECK_EQ(std::string(seen.name), "worker");
     }
     // ANY means every core, even when the creator is pinned narrower.
@@ -184,7 +149,7 @@ void check_create_join() {
     phal_thread* t = nullptr;
     CHECK_EQ(api->thread_create(record, &wide, nullptr, PHAL_CORE_ANY, &t), PHAL_OK);
     if (t) CHECK_EQ(api->thread_join(t), PHAL_OK);
-    CHECK(pinned_to(wide.mask, s.all));
+    CHECK(pinned_to(wide.mask, s.all, g_start, g_start));
     anqa::pin_current_to(g_start);
 }
 
@@ -213,11 +178,14 @@ void check_pinning() {
         CHECK_EQ(sched_getcpu(), cpu);
     }
     for (int32_t core : {PHAL_CORE_BIG, PHAL_CORE_LITTLE, PHAL_CORE_ANY}) {
-        CHECK_EQ(api->thread_pin_current(core), PHAL_OK);
+        const cpu_set_t before = current_affinity();
+        const int rc = api->thread_pin_current(core);
+        CHECK(rc == PHAL_OK || rc == PHAL_ERR_UNSUPPORTED);  // UNSUPPORTED: none of it usable
         const cpu_set_t& want = core == PHAL_CORE_BIG ? s.big : core == PHAL_CORE_LITTLE ? s.little : s.all;
-        CHECK(pinned_to(current_affinity(), want));
+        const cpu_set_t now = current_affinity();
+        CHECK(pinned_to(now, want, g_start, before));
         const int cpu = sched_getcpu();
-        CHECK(cpu >= 0 && CPU_ISSET(cpu, &want));
+        CHECK(cpu >= 0 && CPU_ISSET(cpu, &now));
     }
     anqa::pin_current_to(g_start);
 }

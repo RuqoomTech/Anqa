@@ -1,6 +1,7 @@
 // The host's ThreadPool: every task runs exactly once, workers run at the same time,
 // wait_idle, shutdown runs everything still queued (also tasks queued by tasks), pinned
 // workers, and refused submits.
+#include "affinity.h"
 #include "anqa_host.h"
 #include "check.h"
 #include "host_internal.h"
@@ -15,6 +16,7 @@
 namespace {
 
 const phal_api* api;
+cpu_set_t g_start;  // the test's affinity at start, which the pools' creator keeps
 
 void bump(void* user) { static_cast<std::atomic<int>*>(user)->fetch_add(1); }
 
@@ -102,11 +104,10 @@ struct Where {
 
 void where(void* user) {
     auto* w = static_cast<Where*>(user);
-    cpu_set_t now;
-    CPU_ZERO(&now);
-    sched_getaffinity(0, sizeof now, &now);
+    const cpu_set_t now = current_affinity();
     const int cpu = sched_getcpu();
-    if (!CPU_EQUAL(&now, w->set) || cpu < 0 || !CPU_ISSET(cpu, w->set)) w->outside.fetch_add(1);
+    if (!pinned_to(now, *w->set, g_start, g_start) || cpu < 0 || !CPU_ISSET(cpu, &now))
+        w->outside.fetch_add(1);
     w->ran.fetch_add(1);
 }
 
@@ -138,6 +139,7 @@ void check_refused() {
 
 int main() {
     api = anqa_host_api();
+    g_start = current_affinity();
     check_all_run();
     check_parallel();
     check_shutdown();

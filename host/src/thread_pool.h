@@ -16,7 +16,7 @@ class ThreadPool {
 public:
     using Task = void (*)(void* user);
 
-    // Starts `workers` threads (0: one per core of that class) pinned to `core`
+    // Starts `workers` threads (0: cpu_count(core), the device's cores of that class) pinned to `core`
     // (PHAL_CORE_*). If some fail to start, the pool runs with the rest; check size().
     ThreadPool(uint32_t workers, int32_t core);
     // Runs every queued task, including ones queued by tasks meanwhile, then joins the workers.
