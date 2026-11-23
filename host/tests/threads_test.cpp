@@ -60,15 +60,15 @@ struct Classes {
     std::string all, big, little;
 };
 
-Classes classify(const char* fixture, const cpu_set_t& allowed) {
+Classes classify(const char* fixture, const cpu_set_t& fallback) {
     const std::string dir = std::string(ANQA_SYSFS_FIXTURES) + "/" + fixture;
-    const anqa::CoreSets s = anqa::classify_cores(dir.c_str(), allowed);
+    const anqa::CoreSets s = anqa::classify_cores(dir.c_str(), fallback);
     return {cpus(s.all), cpus(s.big), cpus(s.little)};
 }
 
-void check_classes(const char* fixture, const cpu_set_t& allowed, const char* all,
+void check_classes(const char* fixture, const cpu_set_t& fallback, const char* all,
                    const char* big, const char* little) {
-    const Classes c = classify(fixture, allowed);
+    const Classes c = classify(fixture, fallback);
     if (c.all != all || c.big != big || c.little != little)
         std::fprintf(stderr, "fixture %s: all %s big %s little %s\n", fixture, c.all.c_str(),
                      c.big.c_str(), c.little.c_str());
@@ -85,24 +85,24 @@ void check_classify() {
     check_classes("no_cpufreq", any, "0,1,2,3", "0,1,2,3", "0,1,2,3");
     check_classes("partial", any, "0,1,2,3", "2", "0,1");  // cpu3's speed unknown: neither
     check_classes("offline", any, "0,1,2,3,6,7", "6,7", "0,1,2,3");  // offline cpu4 ignored
+    // The fallback only stands in for an unreadable online list.
     check_classes("garbled", make_set({0, 1}), "0,1", "0,1", "0,1");  // one speed known
     check_classes("missing", make_set({0, 1}), "0,1", "0,1", "0,1");  // no such directory
-    // Only CPUs the process may use.
-    check_classes("two_tier", make_set({0, 1, 6}), "0,1,6", "6", "0,1");
-    check_classes("two_tier", make_set({0, 1}), "0,1", "0,1", "0,1");  // no fast core allowed
-    check_classes("uniform", make_set({9}), "9", "9", "9");  // none online: fall back to allowed
+    // The classes are the device's, whatever this thread may use now (Android's cpuset
+    // follows the app's state; the kernel limits each pin instead).
+    check_classes("two_tier", make_set({0, 1}), "0,1,2,3,4,5,6,7", "6,7", "0,1,2,3,4,5");
 }
 
 // ---- Real threads ----
 struct Seen {
-    std::string affinity;
+    cpu_set_t mask{};
     int cpu = -1;
     char name[32] = "";
 };
 
 void record(void* user) {
     auto* s = static_cast<Seen*>(user);
-    s->affinity = cpus(current_affinity());
+    s->mask = current_affinity();
     s->cpu = sched_getcpu();
     pthread_getname_np(pthread_self(), s->name, sizeof s->name);
 }
@@ -129,15 +129,31 @@ void check_counts() {
     CHECK_EQ(api->cpu_count(PHAL_CORE_LITTLE), static_cast<uint32_t>(CPU_COUNT(&s.little)));
     CHECK(api->cpu_count(PHAL_CORE_BIG) >= 1);
     CHECK(api->cpu_count(PHAL_CORE_LITTLE) >= 1);
-    // Every class lies inside `all`, and `all` inside what the process may use.
+    // Every class lies inside `all`.
     for (const cpu_set_t* part : {&s.big, &s.little}) {
         cpu_set_t inside;
         CPU_AND(&inside, part, &s.all);
         CHECK(CPU_EQUAL(&inside, part));
     }
-    cpu_set_t inside;
-    CPU_AND(&inside, &s.all, &g_start);
-    CHECK(CPU_EQUAL(&inside, &s.all));
+}
+
+// Pinned to a class: inside it, and covering every CPU of it this test could use at start.
+// The kernel may trim a pin to the process's cpuset, so the rest of the class may be missing.
+bool pinned_to(const cpu_set_t& now, const cpu_set_t& cls) {
+    cpu_set_t t;
+    CPU_AND(&t, &now, &cls);
+    if (CPU_COUNT(&now) == 0 || !CPU_EQUAL(&t, &now)) {
+        std::fprintf(stderr, "affinity %s is not inside %s\n", cpus(now).c_str(), cpus(cls).c_str());
+        return false;
+    }
+    cpu_set_t usable, covered;
+    CPU_AND(&usable, &cls, &g_start);
+    CPU_AND(&covered, &usable, &now);
+    if (!CPU_EQUAL(&covered, &usable)) {
+        std::fprintf(stderr, "affinity %s misses part of %s\n", cpus(now).c_str(), cpus(usable).c_str());
+        return false;
+    }
+    return true;
 }
 
 int first_cpu(const cpu_set_t& set) {
@@ -158,17 +174,17 @@ void check_create_join() {
         CHECK_EQ(api->thread_create(record, &seen, "worker", k.core, &t), PHAL_OK);
         if (!t) continue;
         CHECK_EQ(api->thread_join(t), PHAL_OK);
-        CHECK_EQ(seen.affinity, cpus(*k.set));
+        CHECK(pinned_to(seen.mask, *k.set));
         CHECK(seen.cpu >= 0 && CPU_ISSET(seen.cpu, k.set));
         CHECK_EQ(std::string(seen.name), "worker");
     }
     // ANY means every core, even when the creator is pinned narrower.
-    CHECK_EQ(anqa::pin_current_to(make_set({first_cpu(s.all)})), 0);
+    CHECK_EQ(anqa::pin_current_to(make_set({first_cpu(g_start)})), 0);
     Seen wide;
     phal_thread* t = nullptr;
     CHECK_EQ(api->thread_create(record, &wide, nullptr, PHAL_CORE_ANY, &t), PHAL_OK);
     if (t) CHECK_EQ(api->thread_join(t), PHAL_OK);
-    CHECK_EQ(wide.affinity, cpus(s.all));
+    CHECK(pinned_to(wide.mask, s.all));
     anqa::pin_current_to(g_start);
 }
 
@@ -189,17 +205,17 @@ void check_names() {
 }
 
 void check_pinning() {
-    // Pin to each allowed CPU in turn: the thread must then run on exactly that one.
+    // Pin to each CPU the test could use at start: the thread must then run on exactly that one.
     const anqa::CoreSets& s = anqa::core_sets();
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-        if (!CPU_ISSET(cpu, &s.all)) continue;
+        if (!CPU_ISSET(cpu, &g_start)) continue;
         CHECK_EQ(anqa::pin_current_to(make_set({cpu})), 0);
         CHECK_EQ(sched_getcpu(), cpu);
     }
     for (int32_t core : {PHAL_CORE_BIG, PHAL_CORE_LITTLE, PHAL_CORE_ANY}) {
         CHECK_EQ(api->thread_pin_current(core), PHAL_OK);
         const cpu_set_t& want = core == PHAL_CORE_BIG ? s.big : core == PHAL_CORE_LITTLE ? s.little : s.all;
-        CHECK_EQ(cpus(current_affinity()), cpus(want));
+        CHECK(pinned_to(current_affinity(), want));
         const int cpu = sched_getcpu();
         CHECK(cpu >= 0 && CPU_ISSET(cpu, &want));
     }

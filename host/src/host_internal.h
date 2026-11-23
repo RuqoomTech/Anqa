@@ -26,8 +26,8 @@ int thread_join(phal_thread* t);
 int thread_pin_current(int32_t core);
 uint32_t cpu_count(int32_t core);
 
-// The CPUs of each PHAL_CORE_* class. `all` is every online CPU the process may use; big and
-// little are never empty.
+// The CPUs of each PHAL_CORE_* class. `all` is every online CPU; big and little are never
+// empty.
 struct CoreSets {
     cpu_set_t all;
     cpu_set_t big;
@@ -35,9 +35,10 @@ struct CoreSets {
 };
 // Parses a sysfs CPU list such as "0-3,6-7\n". False on anything else.
 bool parse_cpu_list(const char* text, cpu_set_t* out);
-// Classes the CPUs in `allowed` from a sysfs cpu directory (/sys/devices/system/cpu, or a test
-// fixture): its `online` list and each cpuN/cpufreq/cpuinfo_max_freq.
-CoreSets classify_cores(const char* cpu_dir, const cpu_set_t& allowed);
+// Classes the online CPUs from a sysfs cpu directory (/sys/devices/system/cpu, or a test
+// fixture): its `online` list and each cpuN/cpufreq/cpuinfo_max_freq. `fallback` stands in for
+// an unreadable online list.
+CoreSets classify_cores(const char* cpu_dir, const cpu_set_t& fallback);
 const CoreSets& core_sets();  // this device's, read once
 int pin_current_to(const cpu_set_t& set);  // 0, or -errno
 

@@ -26,7 +26,7 @@ public:
 
     uint32_t size() const { return static_cast<uint32_t>(threads_.size()); }
     // Queues fn(user); tasks start in order. False if fn is NULL, the pool has no workers, or
-    // memory runs out. Any thread, including a task.
+    // memory runs out. Any thread; once the destructor has started, only from a task.
     bool submit(Task fn, void* user);
     // Waits until the queue is empty and no task runs. Not from a task: it would wait for itself.
     void wait_idle();

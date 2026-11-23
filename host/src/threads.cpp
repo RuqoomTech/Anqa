@@ -58,16 +58,17 @@ bool only_space(const char* p) {
     return *p == '\0';
 }
 
-// The CPU classes for this process, read on first use. Every entry point reads them before
-// it changes any affinity, so "allowed" is the process's own set, not one we narrowed.
+// The device's CPU classes, read on first use. They don't depend on the process's current
+// cpuset (on Android it follows the app's state): the kernel limits each pin to it instead.
+// Only when sysfs can't be read do they fall back to the CPUs this thread may use now.
 const CoreSets& core_sets_once() {
     static const CoreSets sets = [] {
-        cpu_set_t allowed;
-        CPU_ZERO(&allowed);
-        if (sched_getaffinity(0, sizeof allowed, &allowed) != 0 || CPU_COUNT(&allowed) == 0) {
-            CPU_SET(0, &allowed);  // shortcut: no affinity at all; assume one CPU
+        cpu_set_t fallback;
+        CPU_ZERO(&fallback);
+        if (sched_getaffinity(0, sizeof fallback, &fallback) != 0 || CPU_COUNT(&fallback) == 0) {
+            CPU_SET(0, &fallback);  // shortcut: no affinity either; assume one CPU
         }
-        return classify_cores("/sys/devices/system/cpu", allowed);
+        return classify_cores("/sys/devices/system/cpu", fallback);
     }();
     return sets;
 }
@@ -82,7 +83,8 @@ const cpu_set_t* set_for(int32_t core) {
 void* thread_main(void* arg) {
     auto* t = static_cast<phal_thread*>(arg);
     if (t->name[0]) pthread_setname_np(pthread_self(), t->name);
-    if (pin_current_to(*set_for(t->core)) != 0) log(PHAL_LOG_WARN, "thread_create: could not pin the new thread");
+    if (pin_current_to(*set_for(t->core)) != 0)  // e.g. the app's cpuset holds none of them now
+        log(PHAL_LOG_WARN, "thread_create: could not pin the new thread; it keeps its creator's cores");
     t->fn(t->user);
     return nullptr;
 }
@@ -107,16 +109,13 @@ bool parse_cpu_list(const char* text, cpu_set_t* out) {
     return only_space(p);
 }
 
-CoreSets classify_cores(const char* cpu_dir, const cpu_set_t& allowed) {
+CoreSets classify_cores(const char* cpu_dir, const cpu_set_t& fallback) {
     const std::string dir = cpu_dir;
     char text[256];
-    cpu_set_t online;
-    if (!read_small(dir + "/online", text, sizeof text) || !parse_cpu_list(text, &online)) {
-        online = allowed;  // can't tell: every allowed CPU counts as online
-    }
     CoreSets s;
-    CPU_AND(&s.all, &online, &allowed);
-    if (CPU_COUNT(&s.all) == 0) s.all = allowed;
+    if (!read_small(dir + "/online", text, sizeof text) || !parse_cpu_list(text, &s.all)) {
+        s.all = fallback;  // can't tell which CPUs are online
+    }
 
     unsigned long freq[kMaxCpus] = {};  // 0: unknown
     unsigned long slowest = 0;
