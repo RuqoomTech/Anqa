@@ -59,7 +59,9 @@ int anqa_host_video_start_headless(void);
  * size may differ on high-DPI screens), as start_headless does, on a device that can present
  * to it. Each video_end_frame also scales the frame to fit the window, keeping its aspect
  * ratio with black bars, and presents it with vsync (FIFO). A resized window gets a new
- * swapchain at the next frame; while minimised, frames render but aren't shown. Call it,
+ * swapchain at the next frame; while minimised, frames render but aren't shown. A swapchain
+ * or present error is logged and likewise only leaves that frame unshown (the swapchain is
+ * rebuilt at the next frame): video_end_frame reports only device loss from the window. Call it,
  * video_pump and stop from the thread that runs frames, which must be the main thread for
  * SDL. Returns as start_headless, plus PHAL_ERR_INVALID (NULL title or a 0 size) and
  * PHAL_ERR_UNSUPPORTED when SDL can't open a Vulkan window (no display). */
