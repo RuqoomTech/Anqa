@@ -1,20 +1,31 @@
 // The runtime plugin loader: a good plugin copied to a temp directory loads by absolute,
 // relative and bare path and runs its whole lifecycle; wrong ABI, missing symbol, NULL
-// table, unresolved symbol, a missing file and a non-library are refused with clear
+// table, unresolved symbol, and a missing, unreadable or non-library file are refused with clear
 // messages, and nothing stays loaded after a refusal.
 #include "anqa_host.h"
 #include "check.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
 
-std::string g_dir;  // a fresh temp directory
+std::string g_dir;       // a fresh temp directory
+std::string g_fixtures;  // the directory of this test, where the fixture plugins are built
+
+#ifdef __ANDROID__
+constexpr const char* kLibc = "libc.so";  // a library on the system's search path
+#else
+constexpr const char* kLibc = "libc.so.6";
+#endif
+
+std::string fixture(const char* variant) { return g_fixtures + "/loader_plugin_" + variant + ".so"; }
 
 bool copy_file(const char* from, const std::string& to) {
     FILE* in = std::fopen(from, "rb");
@@ -73,7 +84,7 @@ void check_lifecycle(const rt_plugin* rt) {
 void check_good() {
     // Copied under a new name, as a downloaded or generated runtime would be.
     const std::string copy = g_dir + "/runtime.so";
-    CHECK(copy_file(LOADER_GOOD_PATH, copy));
+    CHECK(copy_file(fixture("good").c_str(), copy));
     Opened o = open(copy.c_str());
     CHECK_EQ(o.rc, PHAL_OK);
     CHECK_EQ(o.err, "");
@@ -95,10 +106,10 @@ void check_good() {
         anqa_plugin_close(o.p);
     }
     // A bare name never reaches the system's library paths, even for a real library there.
-    o = open("libc.so.6");
+    o = open(kLibc);
     CHECK_EQ(o.rc, PHAL_ERR_NOT_FOUND);
     CHECK(o.p == nullptr);
-    CHECK(has(o.err, "plugin libc.so.6: no such file"));
+    CHECK(has(o.err, std::string("plugin ") + kLibc + ": no such file"));
     CHECK_EQ(chdir(cwd), 0);
 }
 
@@ -112,11 +123,11 @@ void check_refused(const char* path, int code, const char* reason) {
 }
 
 void check_refusals() {
-    check_refused(LOADER_WRONG_ABI_PATH, PHAL_ERR_UNSUPPORTED,
+    check_refused(fixture("wrong_abi").c_str(), PHAL_ERR_UNSUPPORTED,
                   "built for ABI version 2, this host is version 1");
-    check_refused(LOADER_NO_SYMBOL_PATH, PHAL_ERR_INVALID, "no rt_get_plugin symbol");
-    check_refused(LOADER_NULL_PATH, PHAL_ERR_INVALID, "rt_get_plugin returned NULL");
-    check_refused(LOADER_UNRESOLVED_PATH, PHAL_ERR_INVALID, "anqa_loader_missing_function");
+    check_refused(fixture("no_symbol").c_str(), PHAL_ERR_INVALID, "no rt_get_plugin symbol");
+    check_refused(fixture("null").c_str(), PHAL_ERR_INVALID, "rt_get_plugin returned NULL");
+    check_refused(fixture("unresolved").c_str(), PHAL_ERR_INVALID, "anqa_loader_missing_function");
     const std::string missing = g_dir + "/missing.so";
     check_refused(missing.c_str(), PHAL_ERR_NOT_FOUND, "no such file");
     const std::string text = g_dir + "/text.so";
@@ -127,12 +138,16 @@ void check_refusals() {
         std::fclose(f);
     }
     check_refused(text.c_str(), PHAL_ERR_INVALID, text.c_str());  // dlerror names the file
+    // A file it may not read (root reads anything, so only as another user).
+    const std::string locked = g_dir + "/locked.so";
+    if (geteuid() != 0 && copy_file(fixture("good").c_str(), locked) && chmod(locked.c_str(), 0) == 0)
+        check_refused(locked.c_str(), PHAL_ERR_IO, "can't read it: Permission denied");
 }
 
 void check_arguments() {
     anqa_plugin* p = nullptr;
     char err[512];
-    CHECK_EQ(anqa_plugin_open(LOADER_GOOD_PATH, nullptr, err, sizeof err), PHAL_ERR_INVALID);
+    CHECK_EQ(anqa_plugin_open(fixture("good").c_str(), nullptr, err, sizeof err), PHAL_ERR_INVALID);
     CHECK(has(err, "no output pointer"));
     CHECK_EQ(anqa_plugin_open(nullptr, &p, err, sizeof err), PHAL_ERR_INVALID);
     CHECK(has(err, "plugin (none): no path"));
@@ -140,8 +155,8 @@ void check_arguments() {
     CHECK(p == nullptr);
     // A small buffer gets the start of the message, terminated.
     char small[12];
-    CHECK_EQ(anqa_plugin_open(LOADER_NULL_PATH, &p, small, sizeof small), PHAL_ERR_INVALID);
-    CHECK_EQ(std::string(small), (std::string("plugin ") + LOADER_NULL_PATH).substr(0, sizeof small - 1));
+    CHECK_EQ(anqa_plugin_open(fixture("null").c_str(), &p, small, sizeof small), PHAL_ERR_INVALID);
+    CHECK_EQ(std::string(small), ("plugin " + fixture("null")).substr(0, sizeof small - 1));
     anqa_plugin_close(nullptr);
     CHECK(anqa_plugin_get(nullptr) == nullptr);
 }
@@ -155,10 +170,16 @@ int main() {
     CHECK(dir != nullptr);
     if (!dir) return check_result();
     g_dir = dir;
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    CHECK(n > 0);
+    if (n <= 0) return check_result();
+    exe[n] = '\0';
+    g_fixtures.assign(exe, std::strrchr(exe, '/'));
     check_good();
     check_refusals();
     check_arguments();
-    for (const char* name : {"/runtime.so", "/text.so"}) std::remove((g_dir + name).c_str());
+    for (const char* name : {"/runtime.so", "/text.so", "/locked.so"}) std::remove((g_dir + name).c_str());
     rmdir(g_dir.c_str());
     return check_result();
 }

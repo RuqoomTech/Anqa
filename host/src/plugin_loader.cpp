@@ -10,7 +10,7 @@
 #include <new>
 
 #include <dlfcn.h>
-#include <sys/stat.h>
+#include <unistd.h>
 
 struct anqa_plugin {
     void* handle;
@@ -22,12 +22,12 @@ namespace {
 // Logs "plugin <path>: <what>", copies it into err, and returns code.
 [[gnu::format(printf, 5, 6)]]
 int refuse(int code, const char* path, char* err, size_t err_size, const char* fmt, ...) {
-    char what[384];
+    char what[1024];
     va_list args;
     va_start(args, fmt);
     std::vsnprintf(what, sizeof what, fmt, args);
     va_end(args);
-    char line[512];
+    char line[4096 + sizeof what + 16];  // room for the longest path and the whole reason
     std::snprintf(line, sizeof line, "plugin %s: %s", path, what);
     anqa::log(PHAL_LOG_ERROR, line);
     if (err && err_size) std::snprintf(err, err_size, "%s", line);
@@ -49,11 +49,10 @@ extern "C" int anqa_plugin_open(const char* path, anqa_plugin** out, char* err, 
     const int n = std::snprintf(file, sizeof file, "%s%s", std::strchr(path, '/') ? "" : "./", path);
     if (n < 0 || static_cast<size_t>(n) >= sizeof file)
         return refuse(PHAL_ERR_INVALID, shown, err, err_size, "path too long");
-    struct stat st;
-    if (stat(file, &st) != 0) {
+    if (access(file, R_OK) != 0) {
         const int e = errno;
         if (e == ENOENT || e == ENOTDIR) return refuse(PHAL_ERR_NOT_FOUND, path, err, err_size, "no such file");
-        return refuse(PHAL_ERR_IO, path, err, err_size, "%s", std::strerror(e));
+        return refuse(PHAL_ERR_IO, path, err, err_size, "can't read it: %s", std::strerror(e));
     }
 
     // RTLD_NOW: an unresolved symbol fails here, not in the middle of a game. RTLD_LOCAL: one

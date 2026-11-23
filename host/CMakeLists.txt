@@ -63,9 +63,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND CMAKE_CXX_COMPILER_ID 
   set_tests_properties(host_phal_rejects_scs PROPERTIES
     PASS_REGULAR_EXPRESSION "don't build with -fsanitize=shadow-call-stack")
 endif()
-# Plugin loader: one C fixture source built as five plugins. Like a real runtime, they use
-# only the headers and never link anqa_host.
-set(ANQA_LOADER_PATHS)
+# Plugin loader: one C fixture source built as five plugins, next to the test, which finds
+# them there. Like a real runtime, they use only the headers and never link anqa_host.
 foreach(variant good wrong_abi no_symbol null unresolved)
   string(TOUPPER ${variant} upper)
   add_library(loader_plugin_${variant} MODULE tests/plugins/loader_plugin.c)
@@ -74,12 +73,10 @@ foreach(variant good wrong_abi no_symbol null unresolved)
   set_target_properties(loader_plugin_${variant} PROPERTIES PREFIX "" C_STANDARD 11
     C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_compile_options(loader_plugin_${variant} PRIVATE ${ANQA_WARNINGS} -pedantic)
-  list(APPEND ANQA_LOADER_PATHS LOADER_${upper}_PATH="$<TARGET_FILE:loader_plugin_${variant}>")
 endforeach()
 # Undefined on purpose, and bound lazily, so only the loader's RTLD_NOW catches it.
 target_link_options(loader_plugin_unresolved PRIVATE -Wl,-z,undefs -Wl,-z,lazy)
 add_executable(host_plugin_loader_test tests/plugin_loader_test.cpp)
-target_compile_definitions(host_plugin_loader_test PRIVATE ${ANQA_LOADER_PATHS})
 target_link_libraries(host_plugin_loader_test PRIVATE anqa_host)
 target_compile_options(host_plugin_loader_test PRIVATE ${ANQA_WARNINGS})
 add_dependencies(host_plugin_loader_test loader_plugin_good loader_plugin_wrong_abi

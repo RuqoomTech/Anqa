@@ -31,10 +31,13 @@ typedef struct anqa_plugin anqa_plugin;
  * file in the current directory, never a search of the system's library paths. Every
  * symbol must resolve now. On success *out is set; otherwise *out is NULL, the library is
  * unloaded, and "plugin <path>: <reason>" is logged and, if err is not NULL, copied into it
- * (cut to err_size). Returns PHAL_OK, PHAL_ERR_NOT_FOUND (no such file),
- * PHAL_ERR_UNSUPPORTED (a different ABI version), PHAL_ERR_INVALID (not a loadable library,
- * no rt_get_plugin, or a bad rt_plugin), PHAL_ERR_IO or PHAL_ERR_NO_MEMORY. Android's linker
- * may treat two files with the same soname as one library: load one copy of a runtime. */
+ * (cut to err_size). That text is English, for logs: the launcher shows its own translated
+ * message, chosen by the return code. Returns PHAL_OK, PHAL_ERR_NOT_FOUND (no such file),
+ * PHAL_ERR_IO (can't read it), PHAL_ERR_UNSUPPORTED (a different ABI version),
+ * PHAL_ERR_INVALID (not a loadable library, no rt_get_plugin, or a bad rt_plugin) or
+ * PHAL_ERR_NO_MEMORY. Opening the same file again gives the same library, static state
+ * included, and Android's linker may treat two files with the same soname as one: load one
+ * copy of a runtime at a time. */
 int anqa_plugin_open(const char* path, anqa_plugin** out, char* err, size_t err_size);
 /* The plugin's table, valid until anqa_plugin_close; NULL for NULL. */
 const rt_plugin* anqa_plugin_get(const anqa_plugin* p);
