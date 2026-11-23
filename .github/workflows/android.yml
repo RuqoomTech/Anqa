@@ -31,8 +31,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Also validates the committed gradle-wrapper.jar against Gradle's published checksums.
+      # Every gradle-wrapper.jar in the checkout must match Gradle's published checksums, except
+      # SDL's android-project one (ADR 0007): it matches no Gradle release, and nothing runs it,
+      # because we build with our own ./gradlew. Recheck this checksum on every SDL update.
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          min-wrapper-count: 2
+          allow-checksums: 2c23278a62dc9f96ab11bee897d9f53e6479d6419135e4560ce822a6431df5e5
+
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: false  # done in the step above
 
       - name: Install pinned NDK
         run: |

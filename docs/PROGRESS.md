@@ -65,7 +65,7 @@ Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://gi
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL: allowed as test-only under the build-only rule (ADR 0009). #44 adds the first JVM test, the APK check for test classes and Gradle dependency verification.
-- SDL's six audit exceptions (hidapi tri-license files, `test/COPYING`, the two BSL-1.0 CMake helpers) are in `tools/license_audit/exceptions.json` (#33). Updating SDL: re-run the audit and recheck ADR 0007's table.
+- SDL's six audit exceptions (hidapi tri-license files, `test/COPYING`, the two BSL-1.0 CMake helpers) are in `tools/license_audit/exceptions.json` (#33). Updating SDL: re-run the audit, recheck ADR 0007's table, and recheck the SDL `gradle-wrapper.jar` checksum allowed in `android.yml` (it matches no Gradle release; nothing runs it).
 - Local WSL has none of SDL's Linux build packages, and SDL refuses to configure without X11 or Wayland, so configure locally with `cmake --preset linux-debug -DSDL_UNIX_CONSOLE_BUILD=ON` (no windows). Host CI installs the packages and builds the full SDL. #35 (window) needs them locally: ask the owner before installing (2026-11-23). `linux-aarch64` sets `SDL_UNIX_CONSOLE_BUILD=ON` in its preset; it only runs unit tests.
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
