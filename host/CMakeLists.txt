@@ -3,8 +3,8 @@
 # libvulkan-dev on Linux (ADR 0008).
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
-add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/threads.cpp
-  src/thread_pool.cpp src/time_log.cpp)
+add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/plugin_loader.cpp
+  src/threads.cpp src/thread_pool.cpp src/time_log.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
@@ -16,7 +16,7 @@ endif()
 target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 find_package(Threads REQUIRED)
-target_link_libraries(anqa_host PUBLIC Threads::Threads)  # files.cpp's root lock
+target_link_libraries(anqa_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})  # root lock; dlopen
 if(ANDROID)
   target_link_libraries(anqa_host PRIVATE log)  # liblog from the NDK sysroot, for logcat
 endif()
@@ -63,6 +63,25 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND CMAKE_CXX_COMPILER_ID 
   set_tests_properties(host_phal_rejects_scs PROPERTIES
     PASS_REGULAR_EXPRESSION "don't build with -fsanitize=shadow-call-stack")
 endif()
+# Plugin loader: one C fixture source built as five plugins, next to the test, which finds
+# them there. Like a real runtime, they use only the headers and never link anqa_host.
+foreach(variant good wrong_abi no_symbol null unresolved)
+  string(TOUPPER ${variant} upper)
+  add_library(loader_plugin_${variant} MODULE tests/plugins/loader_plugin.c)
+  target_compile_definitions(loader_plugin_${variant} PRIVATE LOADER_${upper})
+  target_include_directories(loader_plugin_${variant} PRIVATE include)
+  set_target_properties(loader_plugin_${variant} PROPERTIES PREFIX "" C_STANDARD 11
+    C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  target_compile_options(loader_plugin_${variant} PRIVATE ${ANQA_WARNINGS} -pedantic)
+endforeach()
+# Undefined on purpose, and bound lazily, so only the loader's RTLD_NOW catches it.
+target_link_options(loader_plugin_unresolved PRIVATE -Wl,-z,undefs -Wl,-z,lazy)
+add_executable(host_plugin_loader_test tests/plugin_loader_test.cpp)
+target_link_libraries(host_plugin_loader_test PRIVATE anqa_host)
+target_compile_options(host_plugin_loader_test PRIVATE ${ANQA_WARNINGS})
+add_dependencies(host_plugin_loader_test loader_plugin_good loader_plugin_wrong_abi
+  loader_plugin_no_symbol loader_plugin_null loader_plugin_unresolved)
+add_test(NAME host_plugin_loader_test COMMAND host_plugin_loader_test)
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)

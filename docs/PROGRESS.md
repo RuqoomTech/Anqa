@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-Threads and a pinned thread pool ([#31](https://github.com/RuqoomTech/Anqa/issues/31)), branch `phase1/thread-pool`, [PR #61](https://github.com/RuqoomTech/Anqa/pull/61) open.
+Runtime plugin loader ([#32](https://github.com/RuqoomTech/Anqa/issues/32)), branch `phase1/plugin-loader`, [PR #62](https://github.com/RuqoomTech/Anqa/pull/62) open.
 
 ## Done
 | Date | Task | PR |
@@ -34,13 +34,13 @@ Threads and a pinned thread pool ([#31](https://github.com/RuqoomTech/Anqa/issue
 | 2026-11-22 | Fibers on x86-64: own SysV switch in assembly (rbx, rbp, r12-r15, MXCSR, x87 control word), mmap stacks with a guard page, new fibers start with default FP control, misuse logs and aborts, a thread fiber can be destroyed to turn the thread back; arm64 keeps placeholders until #29; fiber test with death tests (#28); thread fibers stay on their thread, a fiber is handed to another thread only once it has switched away (owner decision: a fiber still running elsewhere aborts), death tests check the error message, after Codex review and three `/code-review` runs | [#57](https://github.com/RuqoomTech/Anqa/pull/57) (merged) |
 | 2026-11-23 | Fibers on AArch64: own AAPCS64 switch (x19-x30, sp, d8-d15, FPCR), x18 never touched; `linux-aarch64` preset (Clang cross build, tests under qemu-user), `-ffixed-x18` on Linux arm64; same fiber test on both architectures plus an x18 test (#29); phal.h refuses `-fsanitize=shadow-call-stack` builds (fibers share x18, ADR 0004 note), toolchain comment on why no CMAKE_SYSROOT, after Codex review and two `/code-review` runs | [#58](https://github.com/RuqoomTech/Anqa/pull/58) (merged) |
 | 2026-11-23 | CI job `Host aarch64 tests (qemu)`: `linux-aarch64` preset built and tested under qemu-user on every PR and main (#30); a throwaway PR with a broken x19 restore turned it red | [#59](https://github.com/RuqoomTech/Anqa/pull/59) (merged) |
-| 2026-11-23 | Threads: `thread_create`/`thread_join` on pthreads, each thread pins itself before its function runs; cores classed once from sysfs (LITTLE = slowest group by `cpuinfo_max_freq`, BIG = every faster core, one speed or none known = both), and the kernel limits each pin to the cpuset the app has at that moment; `thread_pin_current`, `cpu_count`; internal `ThreadPool` for the host (owner decision: not in `phal_api`); sysfs fixtures and thread and pool tests (#31) | [#61](https://github.com/RuqoomTech/Anqa/pull/61) (open) |
+| 2026-11-23 | Threads: `thread_create`/`thread_join` on pthreads, each thread pins itself before its function runs; cores classed once from sysfs (LITTLE = slowest group by `cpuinfo_max_freq`, BIG = every faster core, one speed or none known = both), and the kernel limits each pin to the cpuset the app has at that moment; `thread_pin_current`, `cpu_count`; internal `ThreadPool` for the host (owner decision: not in `phal_api`); sysfs fixtures and thread and pool tests (#31); classes from sysfs alone, tests accept kernel-trimmed pins and were run in a real cpuset, pool doc says only dequeue order is FIFO, after three `/code-review` runs and Codex review | [#61](https://github.com/RuqoomTech/Anqa/pull/61) (merged) |
+| 2026-11-23 | Plugin loader: `anqa_plugin_open`/`_get`/`_close` in `anqa_host.h`; `dlopen(RTLD_NOW \| RTLD_LOCAL)` from any path, a bare name means the current directory (never the system library paths); refuses a missing file, a non-library, an unresolved symbol, no `rt_get_plugin`, a NULL table and a wrong ABI version with `plugin <path>: <reason>` messages, logged and returned; five fixture plugins and a loader test that finds them next to itself (#32); unreadable files as IO, full-length messages, err documented as log text, after `/code-review` | [#62](https://github.com/RuqoomTech/Anqa/pull/62) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #32: plugin loader.
-2. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
-3. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
+1. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
+2. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
 
 ## Blockers
 - #29's on-device check (fiber test via adb on the S26 Ultra) waits for the phone tasks (#40 onward); `host_fiber_test` already builds in the android-arm64 preset.
