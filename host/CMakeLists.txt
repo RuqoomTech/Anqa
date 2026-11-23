@@ -4,10 +4,13 @@
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
 add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/time_log.cpp)
-# The fiber switch is per architecture; AArch64 comes in #29, until then fibers refuse there.
+# The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
   set(ANQA_FIBER_TEST_ASM tests/fiber_regs_x86_64.S)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  target_sources(anqa_host PRIVATE src/fiber_aarch64.S)
+  set(ANQA_FIBER_TEST_ASM tests/fiber_regs_aarch64.S)
 endif()
 target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})

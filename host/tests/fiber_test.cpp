@@ -1,11 +1,13 @@
-// phal fibers through the host table (x86-64): ping-pong order and fiber_current, callee-saved
-// registers and FP control state kept per fiber, stack alignment and size, the guard page,
-// misuse that must abort, fibers on two threads at once, a fiber resumed on another thread,
-// and freeing fibers.
+// phal fibers through the host table (x86-64 and AArch64): ping-pong order and fiber_current,
+// callee-saved registers and FP control state kept per fiber, x18 kept for the thread on
+// AArch64, stack alignment and size, the guard page, misuse that must abort, fibers on two
+// threads at once, a fiber resumed on another thread, and freeing fibers.
 #include "anqa_host.h"
 #include "check.h"
 
+#if defined(__x86_64__)
 #include <immintrin.h>
+#endif
 
 #include <atomic>
 #include <cstdint>
@@ -19,9 +21,21 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#if defined(__x86_64__)
+constexpr int kKept = 6;  // rbx, rbp, r12-r15
+#else
+constexpr int kKept = 19;  // x19-x29, d8-d15
+#endif
+
+// From fiber_regs_<arch>.S.
 extern "C" {
-void test_switch_keep(phal_fiber* to, void (*sw)(phal_fiber*), uint64_t out[6]);
+void test_switch_keep(phal_fiber* to, void (*sw)(phal_fiber*), uint64_t out[kKept]);
 void test_switch_clobber(phal_fiber* to, void (*sw)(phal_fiber*));
+#if defined(__aarch64__)
+extern const uint64_t test_keep_values[kKept];
+uint64_t test_read_x18();
+uint64_t test_switch_x18(phal_fiber* to, void (*sw)(phal_fiber*), uint64_t value);
+#endif
 }
 
 namespace {
@@ -29,13 +43,39 @@ namespace {
 const phal_api* api;
 phal_fiber* g_main;  // the main thread's fiber
 
-uint32_t mxcsr_control() { return _mm_getcsr() & 0xFFC0u; }  // without the sticky flags
-uint16_t fpu_cw() {
+#if defined(__x86_64__)
+// What test_switch_keep loads into register i.
+uint64_t kept_value(int i) { return 0x1111111111111111u * static_cast<uint64_t>(i + 1); }
+
+// The MXCSR control bits (no sticky flags) in the high half, the x87 control word in the low.
+uint64_t fp_control() {
     uint16_t cw;
     asm volatile("fnstcw %0" : "=m"(cw));
-    return cw;
+    return static_cast<uint64_t>(_mm_getcsr() & 0xFFC0u) << 16 | cw;
 }
-void set_fpu_cw(uint16_t cw) { asm volatile("fldcw %0" : : "m"(cw)); }
+void set_fp_control(uint64_t v) {
+    _mm_setcsr(static_cast<uint32_t>(v >> 16));
+    const uint16_t cw = static_cast<uint16_t>(v);
+    asm volatile("fldcw %0" : : "m"(cw));
+}
+constexpr uint64_t kFpDefault = 0x1F80037F;  // psABI: round to nearest, exceptions masked
+constexpr uint64_t kFpMain = 0x3F80077F;     // round down
+constexpr uint64_t kFpA = 0x7F800F7F;        // round toward zero
+constexpr uint64_t kFpB = 0x5F800B7F;        // round up
+#else
+uint64_t kept_value(int i) { return test_keep_values[i]; }
+
+uint64_t fp_control() {  // FPCR
+    uint64_t v;
+    asm volatile("mrs %0, fpcr" : "=r"(v));
+    return v;
+}
+void set_fp_control(uint64_t v) { asm volatile("msr fpcr, %0" : : "r"(v)); }
+constexpr uint64_t kFpDefault = 0;              // round to nearest, no traps
+constexpr uint64_t kFpMain = 2u << 22;          // RMode: round down
+constexpr uint64_t kFpA = 3u << 22 | 1u << 24;  // round toward zero, flush to zero
+constexpr uint64_t kFpB = 1u << 22;             // round up
+#endif
 
 // Recursion that touches every frame, about 0.5 KiB of stack per level. Returns 0 if every
 // frame kept its byte.
@@ -124,76 +164,88 @@ void check_registers() {
     CHECK_EQ(api->fiber_create(0, clobberer, nullptr, &f), PHAL_OK);
     if (!f) return;
     for (int round = 0; round < 3; ++round) {  // the first switch starts it, later ones resume
-        uint64_t out[6] = {};
+        uint64_t out[kKept] = {};
         test_switch_keep(f, api->fiber_switch, out);
-        CHECK_EQ(out[0], 0x1111111111111111u);  // rbx
-        CHECK_EQ(out[1], 0x2222222222222222u);  // rbp
-        CHECK_EQ(out[2], 0x3333333333333333u);  // r12
-        CHECK_EQ(out[3], 0x4444444444444444u);  // r13
-        CHECK_EQ(out[4], 0x5555555555555555u);  // r14
-        CHECK_EQ(out[5], 0x6666666666666666u);  // r15
+        for (int i = 0; i < kKept; ++i) CHECK_EQ(out[i], kept_value(i));
     }
     api->fiber_destroy(f);
 }
 
-// ---- FP control state: MXCSR and the x87 control word ----
+// ---- FP control state (MXCSR and the x87 control word, or FPCR) ----
 struct Fp {
     phal_fiber* a = nullptr;
     phal_fiber* b = nullptr;
-    uint32_t a_start_mxcsr = 0, b_start_mxcsr = 0;
-    uint16_t a_start_cw = 0, b_start_cw = 0;
+    uint64_t a_start = 0, b_start = 0;
     bool ok = true;
 };
 
-void fp_a(void* user) {  // round toward zero
+void fp_a(void* user) {
     auto* fp = static_cast<Fp*>(user);
-    fp->a_start_mxcsr = mxcsr_control();
-    fp->a_start_cw = fpu_cw();
-    _mm_setcsr(0x7F80);
-    set_fpu_cw(0x0F7F);
+    fp->a_start = fp_control();
+    set_fp_control(kFpA);
     for (;;) {
         api->fiber_switch(fp->b);
-        if (mxcsr_control() != 0x7F80 || fpu_cw() != 0x0F7F) fp->ok = false;
+        if (fp_control() != kFpA) fp->ok = false;
     }
 }
 
-void fp_b(void* user) {  // round up
+void fp_b(void* user) {
     auto* fp = static_cast<Fp*>(user);
-    fp->b_start_mxcsr = mxcsr_control();
-    fp->b_start_cw = fpu_cw();
-    _mm_setcsr(0x5F80);
-    set_fpu_cw(0x0B7F);
+    fp->b_start = fp_control();
+    set_fp_control(kFpB);
     for (;;) {
         api->fiber_switch(g_main);
-        if (mxcsr_control() != 0x5F80 || fpu_cw() != 0x0B7F) fp->ok = false;
+        if (fp_control() != kFpB) fp->ok = false;
     }
 }
 
 void check_fp_state() {
-    const uint32_t saved_mxcsr = _mm_getcsr();
-    const uint16_t saved_cw = fpu_cw();
-    _mm_setcsr(0x3F80);  // round down; new fibers must not inherit it
-    set_fpu_cw(0x077F);
+    const uint64_t saved = fp_control();
+    set_fp_control(kFpMain);  // new fibers must not inherit it
     Fp fp;
     CHECK_EQ(api->fiber_create(0, fp_a, &fp, &fp.a), PHAL_OK);
     CHECK_EQ(api->fiber_create(0, fp_b, &fp, &fp.b), PHAL_OK);
     if (fp.a && fp.b) {
         for (int i = 0; i < 5; ++i) {
             api->fiber_switch(fp.a);
-            CHECK_EQ(mxcsr_control(), 0x3F80u);
-            CHECK_EQ(fpu_cw(), 0x077Fu);
+            CHECK_EQ(fp_control(), kFpMain);
         }
         CHECK(fp.ok);
-        CHECK_EQ(fp.a_start_mxcsr, 0x1F80u);  // psABI defaults
-        CHECK_EQ(fp.a_start_cw, 0x037Fu);
-        CHECK_EQ(fp.b_start_mxcsr, 0x1F80u);
-        CHECK_EQ(fp.b_start_cw, 0x037Fu);
+        CHECK_EQ(fp.a_start, kFpDefault);
+        CHECK_EQ(fp.b_start, kFpDefault);
     }
     api->fiber_destroy(fp.a);
     api->fiber_destroy(fp.b);
-    _mm_setcsr(saved_mxcsr);
-    set_fpu_cw(saved_cw);
+    set_fp_control(saved);
 }
+
+#if defined(__aarch64__)
+// ---- x18: the thread's value in every fiber, never saved or restored (fiber_aarch64.S) ----
+void x18_reader(void* user) {
+    auto* seen = static_cast<uint64_t*>(user);
+    for (;;) {
+        *seen = test_read_x18();
+        api->fiber_switch(g_main);
+    }
+}
+
+void check_x18() {
+    uint64_t seen = 0;
+    phal_fiber* f = nullptr;
+    CHECK_EQ(api->fiber_create(0, x18_reader, &seen, &f), PHAL_OK);
+    if (!f) return;
+    for (uint64_t round = 0; round < 3; ++round) {  // starts it, then resumes it
+#if defined(__ANDROID__)
+        const uint64_t value = test_read_x18();  // the platform's own: never change it there
+#else
+        const uint64_t value = 0x1818181818181818u + round;  // free: the build is -ffixed-x18
+#endif
+        CHECK_EQ(test_switch_x18(f, api->fiber_switch, value), value);
+        CHECK_EQ(seen, value);
+    }
+    api->fiber_destroy(f);
+}
+#endif
 
 // ---- Stack: alignment, usable size, guard page ----
 struct StackInfo {
@@ -209,7 +261,7 @@ void stack_user(void* user) {
     s->local = reinterpret_cast<uintptr_t>(&here);
     s->frame = reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%.2f", 2.5 * static_cast<double>(here + 1));  // SSE, aligned
+    std::snprintf(buf, sizeof buf, "%.2f", 2.5 * static_cast<double>(here + 1));  // FP varargs
     s->printed = buf;
     s->depth_result = deep(350);  // about 180 KiB of the 256 KiB stack
     for (;;) api->fiber_switch(g_main);
@@ -252,7 +304,7 @@ void check_stack() {
     CHECK_EQ(api->fiber_create(0, stack_user, &s, &f), PHAL_OK);
     if (!f) return;
     api->fiber_switch(f);
-    CHECK_EQ(s.frame % 16, 0u);  // after `push rbp`, rbp is 16-byte aligned by the psABI
+    CHECK_EQ(s.frame % 16, 0u);  // the frame pointer is 16-byte aligned by the ABI
     CHECK_EQ(s.printed, "2.50");
     CHECK_EQ(s.depth_result, 0);
     std::string perms, below;
@@ -531,6 +583,9 @@ int main() {
     CHECK(run_ping_pong(10000));
     check_registers();
     check_fp_state();
+#if defined(__aarch64__)
+    check_x18();
+#endif
     check_stack();
     check_destroy();
     check_death();

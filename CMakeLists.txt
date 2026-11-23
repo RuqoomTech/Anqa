@@ -7,10 +7,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 enable_testing()
 
+# x18 is the platform register on Android, so nothing there touches it; fibers keep it for the
+# whole thread (fiber_aarch64.S). Linux arm64 builds reserve it too, so tests there match.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND NOT ANDROID)
+  add_compile_options(-ffixed-x18)
+endif()
+
 add_subdirectory(host)
 
 # Host-side tool checks (ADR 0001). Not run for cross builds.
-if(NOT ANDROID)
+if(NOT CMAKE_CROSSCOMPILING)
   find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
   add_test(NAME license_audit_tests
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/license_audit -p "test_*.py")

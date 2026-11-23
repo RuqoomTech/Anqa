@@ -22,6 +22,16 @@
       }
     },
     {
+      "name": "linux-aarch64",
+      "displayName": "Linux arm64 cross build (Clang), tests run under qemu-user (Linux only)",
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/linux-aarch64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
       "name": "android-arm64",
       "displayName": "Android arm64-v8a, API 29 (needs ANDROID_NDK_HOME)",
       "inherits": "base",
@@ -35,12 +45,18 @@
   ],
   "buildPresets": [
     { "name": "linux-debug", "configurePreset": "linux-debug" },
+    { "name": "linux-aarch64", "configurePreset": "linux-aarch64" },
     { "name": "android-arm64", "configurePreset": "android-arm64" }
   ],
   "testPresets": [
     {
       "name": "linux-debug",
       "configurePreset": "linux-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "linux-aarch64",
+      "configurePreset": "linux-aarch64",
       "output": { "outputOnFailure": true }
     }
   ]
