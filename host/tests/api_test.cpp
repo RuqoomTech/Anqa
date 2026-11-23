@@ -1,4 +1,5 @@
-// The host's phal_api table: right version and size, every entry set, placeholders refuse.
+// The host's phal_api table: right version and size, every entry set, placeholders refuse
+// (video, audio, input).
 #include "anqa_host.h"
 #include "check.h"
 
@@ -31,9 +32,11 @@ int main() {
     // Files are built (details in files_test); with no root set they refuse with STATE.
     CHECK_EQ(api->file_open(PHAL_ROOT_SAVES, "a.sav", PHAL_OPEN_READ, &file), PHAL_ERR_STATE);
     CHECK(file == nullptr);
+    // Threads are built (details in threads_test): a NULL function is refused.
     phal_thread* thread = reinterpret_cast<phal_thread*>(&sentinel);
-    CHECK_EQ(api->thread_create(nullptr, nullptr, "t", PHAL_CORE_ANY, &thread), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(api->thread_create(nullptr, nullptr, "t", PHAL_CORE_ANY, &thread), PHAL_ERR_INVALID);
     CHECK(thread == nullptr);
+    CHECK(api->cpu_count(PHAL_CORE_ANY) >= 1);
     CHECK_EQ(api->video_begin_frame(nullptr), PHAL_ERR_UNSUPPORTED);
     CHECK_EQ(api->audio_open(48000, 2), PHAL_ERR_UNSUPPORTED);
     CHECK_EQ(api->input_pad(0, nullptr), PHAL_ERR_UNSUPPORTED);

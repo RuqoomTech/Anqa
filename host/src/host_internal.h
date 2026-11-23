@@ -4,6 +4,8 @@
 
 #include "phal.h"
 
+#include <sched.h>
+
 namespace anqa {
 
 void log(int32_t level, const char* message);
@@ -18,6 +20,26 @@ void file_close(phal_file* f);
 int file_remove(int32_t root, const char* path);
 int dir_create(int32_t root, const char* path);
 int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user);
+
+int thread_create(phal_thread_fn fn, void* user, const char* name, int32_t core, phal_thread** out);
+int thread_join(phal_thread* t);
+int thread_pin_current(int32_t core);
+uint32_t cpu_count(int32_t core);
+
+// The CPUs of each PHAL_CORE_* class. `all` is every online CPU the process may use; big and
+// little are never empty.
+struct CoreSets {
+    cpu_set_t all;
+    cpu_set_t big;
+    cpu_set_t little;
+};
+// Parses a sysfs CPU list such as "0-3,6-7\n". False on anything else.
+bool parse_cpu_list(const char* text, cpu_set_t* out);
+// Classes the CPUs in `allowed` from a sysfs cpu directory (/sys/devices/system/cpu, or a test
+// fixture): its `online` list and each cpuN/cpufreq/cpuinfo_max_freq.
+CoreSets classify_cores(const char* cpu_dir, const cpu_set_t& allowed);
+const CoreSets& core_sets();  // this device's, read once
+int pin_current_to(const cpu_set_t& set);  // 0, or -errno
 
 int fiber_from_thread(phal_fiber** out);
 int fiber_create(size_t stack_size, phal_fiber_fn fn, void* user, phal_fiber** out);
