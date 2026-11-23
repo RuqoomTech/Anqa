@@ -21,9 +21,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # Submodules come after the wrapper check: SDL ships a gradle-wrapper.jar that matches no
+      # Gradle release (ADR 0007). Nothing runs it, since we build with our own ./gradlew, and
+      # this way our own JAR is checked with no exceptions.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
           persist-credentials: false
 
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -31,17 +33,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Every gradle-wrapper.jar in the checkout must match Gradle's published checksums, except
-      # SDL's android-project one (ADR 0007): it matches no Gradle release, and nothing runs it,
-      # because we build with our own ./gradlew. Recheck this checksum on every SDL update.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          min-wrapper-count: 2
-          allow-checksums: 2c23278a62dc9f96ab11bee897d9f53e6479d6419135e4560ce822a6431df5e5
-
+      # Also validates the committed gradle-wrapper.jar against Gradle's published checksums.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          validate-wrappers: false  # done in the step above
+
+      - name: Fetch submodules
+        run: git submodule update --init --recursive --depth 1
 
       - name: Install pinned NDK
         run: |
