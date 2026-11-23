@@ -30,6 +30,11 @@ New members are appended without a version bump; a plugin checks for them with `
 The loader loads a runtime or game module from any path and never assumes where it came
 from: bundled in the APK, Play Feature Delivery, or on-device generation.
 
+The loader is `anqa_plugin_open` / `anqa_plugin_close` in
+[`host/include/anqa_host.h`](../host/include/anqa_host.h): it loads with every symbol
+resolved, and refuses a wrong ABI version, a missing `rt_get_plugin` or a bad table with
+a message naming the file.
+
 ## Game manifest
 
 Same format for every console. Template: `manifests/_template.toml`.
