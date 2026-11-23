@@ -191,7 +191,9 @@ typedef struct phal_api {
      * fiber_from_thread; a thread's own fiber only on that thread. Hand a fiber to another
      * thread only once it has switched away, e.g. from the fiber it switched to: until then
      * it counts as running. A new fiber starts with the default floating-point control state
-     * (round to nearest, exceptions masked); each fiber keeps its own. Misuse logs an error
+     * (round to nearest, exceptions masked); each fiber keeps its own. On AArch64 all fibers
+     * share the thread's x18 (and so Android's shadow call stack): don't switch from inside a
+     * callback that a platform library is running. Misuse logs an error
      * and aborts: switching before fiber_from_thread, to
      * NULL, to a fiber running on another thread or to another thread's own fiber, or
      * destroying a running fiber. */
