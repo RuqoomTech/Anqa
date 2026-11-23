@@ -4,7 +4,7 @@
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
 add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/plugin_loader.cpp
-  src/threads.cpp src/thread_pool.cpp src/time_log.cpp)
+  src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
@@ -87,6 +87,16 @@ add_executable(host_sdl_test tests/sdl_test.cpp)
 target_link_libraries(host_sdl_test PRIVATE SDL3::SDL3)
 target_compile_options(host_sdl_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_sdl_test COMMAND host_sdl_test)
+# Headless Vulkan and the first golden frame (ADR 0008). The loader picks lavapipe, the
+# only driver golden hashes are recorded on; with no Vulkan at all the test skips (77).
+add_executable(host_video_test tests/video_test.cpp)
+target_link_libraries(host_video_test PRIVATE anqa_host)
+target_compile_options(host_video_test PRIVATE ${ANQA_WARNINGS})
+target_compile_definitions(host_video_test PRIVATE
+  ANQA_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tools/golden")
+add_test(NAME host_video_test COMMAND host_video_test)
+set_tests_properties(host_video_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+  ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)

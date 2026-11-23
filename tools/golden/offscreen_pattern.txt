@@ -1,0 +1,5 @@
+# Golden frame: frame 0 of host_video_test (320x240 RGBA8, colour bars), FNV-1a 64 of its
+# pixels, on lavapipe only (ADR 0008). Re-record only in its own reviewed PR that names the old
+# and new Mesa versions.
+# Recorded on Mesa 25.2.8 (lavapipe), Ubuntu 24.04.
+604fde77765a8725

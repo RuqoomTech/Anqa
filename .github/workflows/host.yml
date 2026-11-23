@@ -33,11 +33,13 @@ jobs:
           ninja --version
           clang++ --version | head -1
 
-      # Vulkan headers for phal.h (ADR 0008). The package version floats; print it.
-      - name: Install Vulkan headers
+      # Vulkan headers for phal.h, lavapipe and the validation layer for host_video_test
+      # (ADR 0008). Versions float; print them.
+      - name: Install Vulkan headers, lavapipe and validation layers
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends libvulkan-dev
-          dpkg-query -W libvulkan-dev
+          packages="libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers"
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends $packages
+          dpkg-query -W $packages
 
       # SDL3's window, input and audio backends (ADR 0007): the matching part of SDL's own
       # Ubuntu list (docs/README-linux.md). Once X11 is found, SDL fails to configure without
@@ -56,7 +58,10 @@ jobs:
       - name: Build
         run: cmake --build --preset linux-debug
 
+      # host_video_test must not skip here: lavapipe and validation are required.
       - name: Test
+        env:
+          ANQA_REQUIRE_VULKAN: "1"
         run: ctest --preset linux-debug
 
   # The host for arm64 Linux, tests run under qemu-user: the AArch64 fiber switch on every PR.

@@ -1,5 +1,5 @@
 // The host's phal_api table: right version and size, every entry set, placeholders refuse
-// (video, audio, input).
+// (audio, input), and video refuses until it is started (details in video_test).
 #include "anqa_host.h"
 #include "check.h"
 
@@ -37,7 +37,7 @@ int main() {
     CHECK_EQ(api->thread_create(nullptr, nullptr, "t", PHAL_CORE_ANY, &thread), PHAL_ERR_INVALID);
     CHECK(thread == nullptr);
     CHECK(api->cpu_count(PHAL_CORE_ANY) >= 1);
-    CHECK_EQ(api->video_begin_frame(nullptr), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(api->video_begin_frame(nullptr), PHAL_ERR_INVALID);
     CHECK_EQ(api->audio_open(48000, 2), PHAL_ERR_UNSUPPORTED);
     CHECK_EQ(api->input_pad(0, nullptr), PHAL_ERR_UNSUPPORTED);
 
@@ -45,7 +45,7 @@ int main() {
     phal_frame frame;
     std::memset(&frame, 0xAB, sizeof frame);
     frame.size = sizeof frame;
-    CHECK_EQ(api->video_begin_frame(&frame), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(api->video_begin_frame(&frame), PHAL_ERR_STATE);
     CHECK_EQ(frame.size, sizeof frame);
     CHECK_EQ(frame.width, 0u);
     CHECK_EQ(frame.index, 0u);
