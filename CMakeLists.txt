@@ -13,6 +13,19 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND NOT ANDROID)
   add_compile_options(-ffixed-x18)
 endif()
 
+# SDL3 (ADR 0007), only for host/. Linux: a static library (never distributed). Android:
+# libSDL3.so, which the launcher's Gradle build packages into the APK from #40 on
+# (externalNativeBuild). As a subproject SDL builds no tests or examples and installs nothing.
+if(ANDROID)
+  set(SDL_SHARED ON CACHE BOOL "")
+  set(SDL_STATIC OFF CACHE BOOL "")
+else()
+  set(SDL_SHARED OFF CACHE BOOL "")
+  set(SDL_STATIC ON CACHE BOOL "")
+endif()
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "")
+add_subdirectory(third_party/SDL)
+
 add_subdirectory(host)
 
 # Host-side tool checks (ADR 0001). Not run for cross builds.
