@@ -4,6 +4,9 @@
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
 
+# Not CMAKE_SYSROOT: Ubuntu's /usr/aarch64-linux-gnu isn't a full sysroot (its libc.so script
+# names absolute paths, so --sysroot breaks the link). Clang finds these cross packages on its
+# own for --target=aarch64-linux-gnu; a target mismatch fails CMake's compiler check.
 set(ANQA_AARCH64_SYSROOT /usr/aarch64-linux-gnu)
 set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
