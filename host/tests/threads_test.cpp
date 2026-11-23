@@ -180,8 +180,10 @@ void check_pinning() {
     for (int32_t core : {PHAL_CORE_BIG, PHAL_CORE_LITTLE, PHAL_CORE_ANY}) {
         const cpu_set_t before = current_affinity();
         const int rc = api->thread_pin_current(core);
-        CHECK(rc == PHAL_OK || rc == PHAL_ERR_UNSUPPORTED);  // UNSUPPORTED: none of it usable
         const cpu_set_t& want = core == PHAL_CORE_BIG ? s.big : core == PHAL_CORE_LITTLE ? s.little : s.all;
+        cpu_set_t usable;
+        CPU_AND(&usable, &want, &g_start);
+        CHECK(rc == PHAL_OK || (rc == PHAL_ERR_UNSUPPORTED && CPU_COUNT(&usable) == 0));
         const cpu_set_t now = current_affinity();
         CHECK(pinned_to(now, want, g_start, before));
         const int cpu = sched_getcpu();
