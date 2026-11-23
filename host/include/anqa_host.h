@@ -55,7 +55,20 @@ void anqa_plugin_close(anqa_plugin* p);
  * when it is installed. Returns PHAL_OK, PHAL_ERR_UNSUPPORTED (no Vulkan loader or no
  * Vulkan 1.1 device), PHAL_ERR_STATE (already started) or PHAL_ERR_NO_MEMORY. */
 int anqa_host_video_start_headless(void);
-/* Waits for the GPU and destroys every video object. Does nothing if video isn't started. */
+/* Starts video in a resizable SDL window of width x height (SDL window units, so the pixel
+ * size may differ on high-DPI screens), as start_headless does, on a device that can present
+ * to it. Each video_end_frame also scales the frame to fit the window, keeping its aspect
+ * ratio with black bars, and presents it with vsync (FIFO). A resized window gets a new
+ * swapchain at the next frame; while minimised, frames render but aren't shown. Call it,
+ * video_pump and stop from the thread that runs frames, which must be the main thread for
+ * SDL. Returns as start_headless, plus PHAL_ERR_INVALID (NULL title or a 0 size) and
+ * PHAL_ERR_UNSUPPORTED when SDL can't open a Vulkan window (no display). */
+int anqa_host_video_start_window(const char* title, uint32_t width, uint32_t height);
+/* Handles the window's pending events (resize, minimise, close) between frames. Returns 1
+ * once the user has asked to close the window, else 0; PHAL_ERR_STATE without a window. */
+int anqa_host_video_pump(void);
+/* Waits for the GPU and destroys every video object, and the window. Does nothing if video
+ * isn't started. */
 void anqa_host_video_stop(void);
 
 typedef struct anqa_video_info {
@@ -66,6 +79,9 @@ typedef struct anqa_video_info {
     uint32_t api_version;    /* the device's */
     uint32_t validation;     /* 1 if the validation layer is on */
     uint64_t validation_errors; /* errors the layer or loader reported since the process started */
+    uint32_t window_width;   /* the swapchain's size in pixels; 0 headless or while minimised */
+    uint32_t window_height;
+    uint64_t presents;       /* frames presented since video started */
 } anqa_video_info;
 /* The device in use. Returns PHAL_OK, PHAL_ERR_INVALID (NULL) or PHAL_ERR_STATE (not started). */
 int anqa_host_video_info(anqa_video_info* out);
