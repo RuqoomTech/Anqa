@@ -1,7 +1,7 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: threads #31, video #34, audio #36, input #37.
-// Done: time and logging (time_log.cpp), files (files.cpp), fibers (fiber.cpp; x86-64 and
-// AArch64).
+// builds it: video #34, audio #36, input #37.
+// Done: time and logging (time_log.cpp), files (files.cpp), threads (threads.cpp), fibers
+// (fiber.cpp; x86-64 and AArch64).
 #include "anqa_host.h"
 #include "host_internal.h"
 
@@ -12,12 +12,6 @@ namespace {
 
 constexpr int kUnsupported = PHAL_ERR_UNSUPPORTED;
 
-template <class T>
-int unsupported_out(T** out) {
-    if (out) *out = nullptr;
-    return kUnsupported;
-}
-
 // Zeroes a sized output struct after its size field, up to the bytes the caller's version has.
 template <class T>
 int unsupported_sized(T* out) {
@@ -27,11 +21,6 @@ int unsupported_sized(T* out) {
     }
     return kUnsupported;
 }
-
-int thread_create_placeholder(phal_thread_fn, void*, const char*, int32_t, phal_thread** out) { return unsupported_out(out); }
-int thread_join_placeholder(phal_thread*) { return kUnsupported; }
-int thread_pin_current_placeholder(int32_t) { return kUnsupported; }
-uint32_t cpu_count_placeholder(int32_t) { return 0; }
 
 const phal_vulkan* video_vulkan_placeholder() { return nullptr; }
 int video_configure_placeholder(uint32_t, uint32_t) { return kUnsupported; }
@@ -61,10 +50,10 @@ constexpr phal_api kApi = {
     .file_remove = anqa::file_remove,
     .dir_create = anqa::dir_create,
     .dir_list = anqa::dir_list,
-    .thread_create = thread_create_placeholder,
-    .thread_join = thread_join_placeholder,
-    .thread_pin_current = thread_pin_current_placeholder,
-    .cpu_count = cpu_count_placeholder,
+    .thread_create = anqa::thread_create,
+    .thread_join = anqa::thread_join,
+    .thread_pin_current = anqa::thread_pin_current,
+    .cpu_count = anqa::cpu_count,
     .fiber_from_thread = anqa::fiber_from_thread,
     .fiber_create = anqa::fiber_create,
     .fiber_switch = anqa::fiber_switch,

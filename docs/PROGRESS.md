@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-CI: aarch64 host tests under qemu ([#30](https://github.com/RuqoomTech/Anqa/issues/30)), branch `phase1/ci-aarch64-qemu`, [PR #59](https://github.com/RuqoomTech/Anqa/pull/59) open.
+Threads and a pinned thread pool ([#31](https://github.com/RuqoomTech/Anqa/issues/31)), branch `phase1/thread-pool`, [PR #61](https://github.com/RuqoomTech/Anqa/pull/61) open.
 
 ## Done
 | Date | Task | PR |
@@ -33,11 +33,12 @@ CI: aarch64 host tests under qemu ([#30](https://github.com/RuqoomTech/Anqa/issu
 | 2026-11-22 | Files: `anqa_host_set_root` (SAVES = the running game's own directory), paths walked from each open root with `openat(O_NOFOLLOW)`; `..`, absolute paths and every symlink inside a root refused; DATA and IMPORTS read-only; positional I/O safe across threads; files test (#27); root lock, listed-name filter, fd limits as NO_MEMORY and write-only handles after two `/code-review` runs and Codex review | [#56](https://github.com/RuqoomTech/Anqa/pull/56) (merged) |
 | 2026-11-22 | Fibers on x86-64: own SysV switch in assembly (rbx, rbp, r12-r15, MXCSR, x87 control word), mmap stacks with a guard page, new fibers start with default FP control, misuse logs and aborts, a thread fiber can be destroyed to turn the thread back; arm64 keeps placeholders until #29; fiber test with death tests (#28); thread fibers stay on their thread, a fiber is handed to another thread only once it has switched away (owner decision: a fiber still running elsewhere aborts), death tests check the error message, after Codex review and three `/code-review` runs | [#57](https://github.com/RuqoomTech/Anqa/pull/57) (merged) |
 | 2026-11-23 | Fibers on AArch64: own AAPCS64 switch (x19-x30, sp, d8-d15, FPCR), x18 never touched; `linux-aarch64` preset (Clang cross build, tests under qemu-user), `-ffixed-x18` on Linux arm64; same fiber test on both architectures plus an x18 test (#29); phal.h refuses `-fsanitize=shadow-call-stack` builds (fibers share x18, ADR 0004 note), toolchain comment on why no CMAKE_SYSROOT, after Codex review and two `/code-review` runs | [#58](https://github.com/RuqoomTech/Anqa/pull/58) (merged) |
-| 2026-11-23 | CI job `Host aarch64 tests (qemu)`: `linux-aarch64` preset built and tested under qemu-user on every PR and main (#30) | [#59](https://github.com/RuqoomTech/Anqa/pull/59) (open) |
+| 2026-11-23 | CI job `Host aarch64 tests (qemu)`: `linux-aarch64` preset built and tested under qemu-user on every PR and main (#30); a throwaway PR with a broken x19 restore turned it red | [#59](https://github.com/RuqoomTech/Anqa/pull/59) (merged) |
+| 2026-11-23 | Threads: `thread_create`/`thread_join` on pthreads, each thread pins itself before its function runs; cores classed once from sysfs (LITTLE = slowest group by `cpuinfo_max_freq`, BIG = every faster core, one speed or none known = both), and the kernel limits each pin to the cpuset the app has at that moment; `thread_pin_current`, `cpu_count`; internal `ThreadPool` for the host (owner decision: not in `phal_api`); sysfs fixtures and thread and pool tests (#31) | [#61](https://github.com/RuqoomTech/Anqa/pull/61) (open) |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #31 to #32: thread pool, plugin loader.
+1. #32: plugin loader.
 2. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
 3. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
 

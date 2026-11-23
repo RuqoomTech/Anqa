@@ -3,7 +3,8 @@
 # libvulkan-dev on Linux (ADR 0008).
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
-add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/time_log.cpp)
+add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/threads.cpp
+  src/thread_pool.cpp src/time_log.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
@@ -32,6 +33,18 @@ foreach(test host_check_test host_api_test host_time_log_test host_files_test)
 endforeach()
 # A broken clock can make sleeps never end; fail instead of hanging CI.
 set_tests_properties(host_time_log_test PROPERTIES TIMEOUT 30)
+# Threads and the pool reach into host/src (internal sysfs parser, ThreadPool).
+add_executable(host_threads_test tests/threads_test.cpp)
+add_executable(host_thread_pool_test tests/thread_pool_test.cpp)
+target_compile_definitions(host_threads_test PRIVATE
+  ANQA_SYSFS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/sysfs_cpu")
+foreach(test host_threads_test host_thread_pool_test)
+  target_include_directories(${test} PRIVATE src)
+  target_link_libraries(${test} PRIVATE anqa_host)
+  target_compile_options(${test} PRIVATE ${ANQA_WARNINGS})
+  add_test(NAME ${test} COMMAND ${test})
+  set_tests_properties(${test} PROPERTIES TIMEOUT 60)  # a lost wake-up would hang
+endforeach()
 if(ANQA_FIBER_TEST_ASM)
   add_executable(host_fiber_test tests/fiber_test.cpp ${ANQA_FIBER_TEST_ASM})
   target_link_libraries(host_fiber_test PRIVATE anqa_host)
