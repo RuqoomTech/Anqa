@@ -21,8 +21,10 @@ std::string g_fixtures;  // the directory of this test, where the fixture plugin
 
 #ifdef __ANDROID__
 constexpr const char* kLibc = "libc.so";  // a library on the system's search path
+constexpr const char* kTmp = "/data/local/tmp";  // Android has no /tmp; adb's shell can write here
 #else
 constexpr const char* kLibc = "libc.so.6";
+constexpr const char* kTmp = "/tmp";
 #endif
 
 std::string fixture(const char* variant) { return g_fixtures + "/loader_plugin_" + variant + ".so"; }
@@ -170,8 +172,9 @@ int main() {
     if (n <= 0) return check_result();
     exe[n] = '\0';
     g_fixtures.assign(exe, std::strrchr(exe, '/'));
-    const char* base = std::getenv("TMPDIR");  // Android has no /tmp
-    std::string tmpl = std::string(base && *base ? base : "/tmp") + "/anqa_loader_XXXXXX";
+    const char* base = std::getenv("TMPDIR");
+    if (!base || !*base) base = kTmp;
+    std::string tmpl = std::string(base) + "/anqa_loader_XXXXXX";
     const char* dir = mkdtemp(tmpl.data());
     CHECK(dir != nullptr);
     if (!dir) return check_result();
