@@ -35,7 +35,7 @@ anqa_fiber_swap:
     mov x9, sp
     str x9, [x0]
     mov sp, x1               // now on the other fiber's stack, same frame layout
-    ldp x19, x20, [sp, #0]
+    ldp x9, x20, [sp, #0]
     ldp x21, x22, [sp, #16]
     ldp x23, x24, [sp, #32]
     ldp x25, x26, [sp, #48]
