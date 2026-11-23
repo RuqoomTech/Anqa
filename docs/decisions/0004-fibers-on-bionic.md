@@ -18,3 +18,6 @@ Recompiled games need cooperative fibers (guest threads, coroutines). Android's 
 ## Consequences
 Small, testable assembly we own. Unit tests cover switch correctness and FP register
 preservation.
+
+Because fibers share x18, our own code can't use Clang's shadow call stack: phal.h refuses
+to compile with `-fsanitize=shadow-call-stack` (#29).

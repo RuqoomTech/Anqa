@@ -1,7 +1,7 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
 // builds it: threads #31, video #34, audio #36, input #37.
-// Done: time and logging (time_log.cpp), files (files.cpp), fibers (fiber.cpp; x86-64 only
-// until #29).
+// Done: time and logging (time_log.cpp), files (files.cpp), fibers (fiber.cpp; x86-64 and
+// AArch64).
 #include "anqa_host.h"
 #include "host_internal.h"
 

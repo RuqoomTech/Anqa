@@ -4,10 +4,13 @@
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
 add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/time_log.cpp)
-# The fiber switch is per architecture; AArch64 comes in #29, until then fibers refuse there.
+# The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
   set(ANQA_FIBER_TEST_ASM tests/fiber_regs_x86_64.S)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  target_sources(anqa_host PRIVATE src/fiber_aarch64.S)
+  set(ANQA_FIBER_TEST_ASM tests/fiber_regs_aarch64.S)
 endif()
 target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
@@ -35,6 +38,17 @@ if(ANQA_FIBER_TEST_ASM)
   target_compile_options(host_fiber_test PRIVATE ${ANQA_WARNINGS})
   add_test(NAME host_fiber_test COMMAND host_fiber_test)
   set_tests_properties(host_fiber_test PROPERTIES TIMEOUT 30)  # a broken switch can hang
+endif()
+# phal.h refuses shadow-call-stack builds on arm64 (fibers share x18): our #error must fire.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  if(CMAKE_CXX_COMPILER_TARGET)
+    set(ANQA_SCS_TARGET --target=${CMAKE_CXX_COMPILER_TARGET})
+  endif()
+  add_test(NAME host_phal_rejects_scs
+    COMMAND ${CMAKE_CXX_COMPILER} ${ANQA_SCS_TARGET} -ffixed-x18 -fsanitize=shadow-call-stack
+            -fsyntax-only -x c++ ${CMAKE_CURRENT_SOURCE_DIR}/include/phal.h)
+  set_tests_properties(host_phal_rejects_scs PROPERTIES
+    PASS_REGULAR_EXPRESSION "don't build with -fsanitize=shadow-call-stack")
 endif()
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)

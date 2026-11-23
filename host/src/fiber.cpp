@@ -1,12 +1,12 @@
 // phal fibers. A fiber is a saved stack pointer plus, for fibers made by fiber_create, an
 // mmap'd stack with a guard page below it. The switch itself is assembly per architecture
-// (fiber_x86_64.S); other architectures keep refusing until their switch lands (#29).
+// (fiber_x86_64.S, fiber_aarch64.S); other architectures refuse.
 #include "host_internal.h"
 
 #include <cstdlib>
 #include <new>
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
 
 #include <atomic>
 #include <cstdint>
@@ -33,9 +33,35 @@ namespace anqa {
 namespace {
 
 constexpr std::size_t kDefaultStack = 256 * 1024;
-// psABI start-up values: round to nearest, all exceptions masked.
-constexpr uint32_t kDefaultMxcsr = 0x1F80;
-constexpr uint16_t kDefaultFpuCw = 0x037F;
+
+// Writes a new fiber's first frame below `top` (16-byte aligned), the frame anqa_fiber_swap
+// pops, so its first switch returns into anqa_fiber_entry with fn and user in registers and
+// the default FP control state. Returns the fiber's saved stack pointer.
+void* first_frame(char* top, phal_fiber_fn fn, void* user) {
+#if defined(__x86_64__)
+    // From sp up: MXCSR and the x87 control word, r15, r14, r13 = user, r12 = fn, rbx,
+    // rbp = 0, return address. 16 spare bytes at the top leave rsp 16-byte aligned after
+    // that return. psABI start-up values: round to nearest, all exceptions masked.
+    constexpr uint32_t kMxcsr = 0x1F80;
+    constexpr uint16_t kFpuCw = 0x037F;
+    uint64_t* frame = reinterpret_cast<uint64_t*>(top - 16 - 8 * 8);
+    std::memset(frame, 0, 8 * 8);
+    std::memcpy(frame, &kMxcsr, sizeof kMxcsr);
+    std::memcpy(reinterpret_cast<char*>(frame) + 4, &kFpuCw, sizeof kFpuCw);
+    frame[3] = reinterpret_cast<uint64_t>(user);
+    frame[4] = reinterpret_cast<uint64_t>(fn);
+    frame[7] = reinterpret_cast<uint64_t>(&anqa_fiber_entry);
+#else
+    // 22 slots from sp up: x19 = fn, x20 = user, x21-x28, x29 = 0, x30 = return address,
+    // d8-d15, FPCR = 0 (round to nearest, no traps), one unused. sp ends at `top`.
+    uint64_t* frame = reinterpret_cast<uint64_t*>(top - 176);
+    std::memset(frame, 0, 176);
+    frame[0] = reinterpret_cast<uint64_t>(fn);
+    frame[1] = reinterpret_cast<uint64_t>(user);
+    frame[11] = reinterpret_cast<uint64_t>(&anqa_fiber_entry);
+#endif
+    return frame;
+}
 
 thread_local phal_fiber* t_current = nullptr;
 thread_local phal_fiber* t_previous = nullptr;  // the fiber this thread just left
@@ -96,18 +122,7 @@ int fiber_create(std::size_t stack_size, phal_fiber_fn fn, void* user, phal_fibe
         munmap(map, map_size);
         return PHAL_ERR_NO_MEMORY;
     }
-    // The frame anqa_fiber_swap pops, from its stack pointer up: MXCSR and the x87 control
-    // word, r15, r14, r13 = user, r12 = fn, rbx, rbp = 0, return address = anqa_fiber_entry.
-    // 16 spare bytes at the top leave rsp 16-byte aligned after that return.
-    char* top = static_cast<char*>(map) + map_size;
-    uint64_t* frame = reinterpret_cast<uint64_t*>(top - 16 - 8 * 8);
-    std::memset(frame, 0, 8 * 8);
-    std::memcpy(frame, &kDefaultMxcsr, sizeof kDefaultMxcsr);
-    std::memcpy(reinterpret_cast<char*>(frame) + 4, &kDefaultFpuCw, sizeof kDefaultFpuCw);
-    frame[3] = reinterpret_cast<uint64_t>(user);
-    frame[4] = reinterpret_cast<uint64_t>(fn);
-    frame[7] = reinterpret_cast<uint64_t>(&anqa_fiber_entry);
-    f->sp = frame;
+    f->sp = first_frame(static_cast<char*>(map) + map_size, fn, user);
     *out = f;
     return PHAL_OK;
 }
