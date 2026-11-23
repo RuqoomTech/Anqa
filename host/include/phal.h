@@ -19,6 +19,14 @@
 #ifndef ANQA_PHAL_H
 #define ANQA_PHAL_H
 
+/* Fibers share the thread's x18 on AArch64 (ADR 0004), so code built with Clang's shadow call
+ * stack would mix return addresses across fibers. Refuse such builds. */
+#if defined(__has_feature)
+#if __has_feature(shadow_call_stack)
+#error "phal.h: don't build with -fsanitize=shadow-call-stack; fibers share x18 (ADR 0004)"
+#endif
+#endif
+
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -193,7 +201,8 @@ typedef struct phal_api {
      * it counts as running. A new fiber starts with the default floating-point control state
      * (round to nearest, exceptions masked); each fiber keeps its own. On AArch64 all fibers
      * share the thread's x18 (and so Android's shadow call stack): don't switch from inside a
-     * callback that a platform library is running. Misuse logs an error
+     * callback that a platform library is running, and don't build code that includes this
+     * header with -fsanitize=shadow-call-stack (it refuses to compile). Misuse logs an error
      * and aborts: switching before fiber_from_thread, to
      * NULL, to a fiber running on another thread or to another thread's own fiber, or
      * destroying a running fiber. */
