@@ -40,11 +40,12 @@ jobs:
           dpkg-query -W libvulkan-dev
 
       # SDL3's window, input and audio backends (ADR 0007): the matching part of SDL's own
-      # Ubuntu list (docs/README-linux.md). Build-only; versions float, so print them.
+      # Ubuntu list (docs/README-linux.md). Once X11 is found, SDL fails to configure without
+      # each X extension it checks (cmake/sdlchecks.cmake). Build-only; versions float, so print them.
       - name: Install SDL build packages
         run: |
           packages="libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev
-            libxss-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev
+            libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev
             libegl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev"
           sudo apt-get install -y --no-install-recommends $packages
           dpkg-query -W $packages
