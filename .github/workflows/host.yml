@@ -48,6 +48,37 @@ jobs:
       - name: Test
         run: ctest --preset linux-debug
 
+  # The host for arm64 Linux, tests run under qemu-user: the AArch64 fiber switch on every PR.
+  # Cross packages and qemu are build-only tools (ADR 0008); their versions float, so print them.
+  aarch64-qemu:
+    name: Host aarch64 tests (qemu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install the arm64 cross packages, qemu-user and Vulkan headers
+        run: |
+          packages="g++-aarch64-linux-gnu qemu-user libvulkan-dev"
+          command -v ninja >/dev/null || packages="$packages ninja-build"
+          command -v clang++ >/dev/null || packages="$packages clang"
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends $packages
+          dpkg-query -W g++-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user libvulkan-dev
+          cmake --version | head -1
+          clang++ --version | head -1
+
+      - name: Configure
+        run: cmake --preset linux-aarch64
+
+      - name: Build
+        run: cmake --build --preset linux-aarch64
+
+      - name: Test
+        run: ctest --preset linux-aarch64
+
   license-audit:
     name: License audit
     runs-on: ubuntu-24.04
