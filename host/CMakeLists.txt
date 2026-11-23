@@ -82,6 +82,11 @@ target_compile_options(host_plugin_loader_test PRIVATE ${ANQA_WARNINGS})
 add_dependencies(host_plugin_loader_test loader_plugin_good loader_plugin_wrong_abi
   loader_plugin_no_symbol loader_plugin_null loader_plugin_unresolved)
 add_test(NAME host_plugin_loader_test COMMAND host_plugin_loader_test)
+# SDL3 builds and links (ADR 0007); anqa_host itself uses it from #35 on.
+add_executable(host_sdl_test tests/sdl_test.cpp)
+target_link_libraries(host_sdl_test PRIVATE SDL3::SDL3)
+target_compile_options(host_sdl_test PRIVATE ${ANQA_WARNINGS})
+add_test(NAME host_sdl_test COMMAND host_sdl_test)
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)
