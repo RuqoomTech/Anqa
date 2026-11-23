@@ -164,18 +164,18 @@ void check_arguments() {
 }  // namespace
 
 int main() {
-    const char* base = std::getenv("TMPDIR");  // Android has no /tmp
-    std::string tmpl = std::string(base && *base ? base : "/tmp") + "/anqa_loader_XXXXXX";
-    const char* dir = mkdtemp(tmpl.data());
-    CHECK(dir != nullptr);
-    if (!dir) return check_result();
-    g_dir = dir;
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     CHECK(n > 0);
     if (n <= 0) return check_result();
     exe[n] = '\0';
     g_fixtures.assign(exe, std::strrchr(exe, '/'));
+    const char* base = std::getenv("TMPDIR");  // Android has no /tmp
+    std::string tmpl = std::string(base && *base ? base : "/tmp") + "/anqa_loader_XXXXXX";
+    const char* dir = mkdtemp(tmpl.data());
+    CHECK(dir != nullptr);
+    if (!dir) return check_result();
+    g_dir = dir;
     check_good();
     check_refusals();
     check_arguments();
