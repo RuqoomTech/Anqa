@@ -44,6 +44,37 @@ const rt_plugin* anqa_plugin_get(const anqa_plugin* p);
 /* Unloads it; call after rt_plugin.shutdown, or before init. NULL does nothing. */
 void anqa_plugin_close(anqa_plugin* p);
 
+/* ---- Video ----
+ * Until video starts, the phal video calls refuse with PHAL_ERR_STATE and video_vulkan
+ * returns NULL. Start and stop only while no plugin is running (before rt_plugin.init, after
+ * rt_plugin.shutdown). */
+
+/* Starts video without a window (tests, CI, anqa_run --headless): a Vulkan 1.1 instance and
+ * a device on the first GPU with a graphics queue. Each frame is copied back to memory at
+ * video_end_frame, which waits for the GPU. Debug builds turn on the Khronos validation layer
+ * when it is installed. Returns PHAL_OK, PHAL_ERR_UNSUPPORTED (no Vulkan loader or no
+ * Vulkan 1.1 device), PHAL_ERR_STATE (already started) or PHAL_ERR_NO_MEMORY. */
+int anqa_host_video_start_headless(void);
+/* Waits for the GPU and destroys every video object. Does nothing if video isn't started. */
+void anqa_host_video_stop(void);
+
+typedef struct anqa_video_info {
+    char device_name[256]; /* VkPhysicalDeviceProperties.deviceName */
+    uint32_t vendor_id;
+    uint32_t device_id;
+    uint32_t driver_version; /* as the driver encodes it; Mesa uses VK_MAKE_VERSION */
+    uint32_t api_version;    /* the device's */
+    uint32_t validation;     /* 1 if the validation layer is on */
+    uint64_t validation_errors; /* errors the layer or loader reported since the process started */
+} anqa_video_info;
+/* The device in use. Returns PHAL_OK, PHAL_ERR_INVALID (NULL) or PHAL_ERR_STATE (not started). */
+int anqa_host_video_info(anqa_video_info* out);
+
+/* Copies the last frame video_end_frame finished: RGBA8 rows, top to bottom, no padding, so
+ * size must be exactly width * height * 4. Frame thread. Returns PHAL_OK, PHAL_ERR_INVALID or
+ * PHAL_ERR_STATE (not started, or no frame since the last video_configure). */
+int anqa_host_video_read_frame(void* rgba, size_t size);
+
 #ifdef __cplusplus
 }
 #endif

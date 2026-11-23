@@ -6,7 +6,29 @@
 
 #include <sched.h>
 
+#include <algorithm>
+#include <cstring>
+
 namespace anqa {
+
+// Sized output structs (phal.h): the bytes after `size`, never past the caller's version.
+// Zeroes them.
+template <class T>
+void clear_sized(T* out) {
+    if (out && out->size > sizeof out->size) {
+        const std::size_t n = std::min<std::size_t>(out->size, sizeof(T));
+        std::memset(reinterpret_cast<char*>(out) + sizeof out->size, 0, n - sizeof out->size);
+    }
+}
+// Copies them from `from`, keeping out->size.
+template <class T>
+void fill_sized(T* out, const T& from) {
+    if (out->size > sizeof out->size) {
+        const std::size_t n = std::min<std::size_t>(out->size, sizeof(T));
+        std::memcpy(reinterpret_cast<char*>(out) + sizeof out->size,
+                    reinterpret_cast<const char*>(&from) + sizeof out->size, n - sizeof out->size);
+    }
+}
 
 void log(int32_t level, const char* message);
 uint64_t time_ns();
@@ -47,5 +69,11 @@ int fiber_create(size_t stack_size, phal_fiber_fn fn, void* user, phal_fiber** o
 void fiber_switch(phal_fiber* to);
 phal_fiber* fiber_current();
 void fiber_destroy(phal_fiber* f);
+
+const phal_vulkan* video_vulkan();
+int video_configure(uint32_t width, uint32_t height);
+int video_begin_frame(phal_frame* out);
+int video_end_frame(const VkCommandBuffer* cmds, uint32_t count);
+int video_queue_submit(const VkSubmitInfo* submits, uint32_t count, VkFence fence);
 
 }  // namespace anqa

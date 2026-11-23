@@ -1,32 +1,19 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: video #34, audio #36, input #37.
+// builds it: audio #36, input #37.
 // Done: time and logging (time_log.cpp), files (files.cpp), threads (threads.cpp), fibers
-// (fiber.cpp; x86-64 and AArch64).
+// (fiber.cpp; x86-64 and AArch64), video (video.cpp; headless).
 #include "anqa_host.h"
 #include "host_internal.h"
-
-#include <algorithm>
-#include <cstring>
 
 namespace {
 
 constexpr int kUnsupported = PHAL_ERR_UNSUPPORTED;
 
-// Zeroes a sized output struct after its size field, up to the bytes the caller's version has.
 template <class T>
 int unsupported_sized(T* out) {
-    if (out && out->size > sizeof out->size) {
-        const std::size_t n = std::min<std::size_t>(out->size, sizeof(T));
-        std::memset(reinterpret_cast<char*>(out) + sizeof out->size, 0, n - sizeof out->size);
-    }
+    anqa::clear_sized(out);
     return kUnsupported;
 }
-
-const phal_vulkan* video_vulkan_placeholder() { return nullptr; }
-int video_configure_placeholder(uint32_t, uint32_t) { return kUnsupported; }
-int video_begin_frame_placeholder(phal_frame* out) { return unsupported_sized(out); }
-int video_end_frame_placeholder(const VkCommandBuffer*, uint32_t) { return kUnsupported; }
-int video_queue_submit_placeholder(const VkSubmitInfo*, uint32_t, VkFence) { return kUnsupported; }
 
 int audio_open_placeholder(uint32_t, uint32_t) { return kUnsupported; }
 int audio_queue_placeholder(const float*, uint32_t) { return kUnsupported; }
@@ -59,11 +46,11 @@ constexpr phal_api kApi = {
     .fiber_switch = anqa::fiber_switch,
     .fiber_current = anqa::fiber_current,
     .fiber_destroy = anqa::fiber_destroy,
-    .video_vulkan = video_vulkan_placeholder,
-    .video_configure = video_configure_placeholder,
-    .video_begin_frame = video_begin_frame_placeholder,
-    .video_end_frame = video_end_frame_placeholder,
-    .video_queue_submit = video_queue_submit_placeholder,
+    .video_vulkan = anqa::video_vulkan,
+    .video_configure = anqa::video_configure,
+    .video_begin_frame = anqa::video_begin_frame,
+    .video_end_frame = anqa::video_end_frame,
+    .video_queue_submit = anqa::video_queue_submit,
     .audio_open = audio_open_placeholder,
     .audio_queue = audio_queue_placeholder,
     .audio_queued_frames = audio_queued_frames_placeholder,
