@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 1: Host layer ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)). Phase 0 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/1)) is complete.
 
 ## Current task
-Runtime plugin loader ([#32](https://github.com/RuqoomTech/Anqa/issues/32)), branch `phase1/plugin-loader`, [PR #62](https://github.com/RuqoomTech/Anqa/pull/62) open.
+SDL3 submodule ([#33](https://github.com/RuqoomTech/Anqa/issues/33)), branch `phase1/sdl3-submodule`, PR to be opened.
 
 ## Done
 | Date | Task | PR |
@@ -35,11 +35,12 @@ Runtime plugin loader ([#32](https://github.com/RuqoomTech/Anqa/issues/32)), bra
 | 2026-11-23 | Fibers on AArch64: own AAPCS64 switch (x19-x30, sp, d8-d15, FPCR), x18 never touched; `linux-aarch64` preset (Clang cross build, tests under qemu-user), `-ffixed-x18` on Linux arm64; same fiber test on both architectures plus an x18 test (#29); phal.h refuses `-fsanitize=shadow-call-stack` builds (fibers share x18, ADR 0004 note), toolchain comment on why no CMAKE_SYSROOT, after Codex review and two `/code-review` runs | [#58](https://github.com/RuqoomTech/Anqa/pull/58) (merged) |
 | 2026-11-23 | CI job `Host aarch64 tests (qemu)`: `linux-aarch64` preset built and tested under qemu-user on every PR and main (#30); a throwaway PR with a broken x19 restore turned it red | [#59](https://github.com/RuqoomTech/Anqa/pull/59) (merged) |
 | 2026-11-23 | Threads: `thread_create`/`thread_join` on pthreads, each thread pins itself before its function runs; cores classed once from sysfs (LITTLE = slowest group by `cpuinfo_max_freq`, BIG = every faster core, one speed or none known = both), and the kernel limits each pin to the cpuset the app has at that moment; `thread_pin_current`, `cpu_count`; internal `ThreadPool` for the host (owner decision: not in `phal_api`); sysfs fixtures and thread and pool tests (#31); classes from sysfs alone, tests accept kernel-trimmed pins and were run in a real cpuset, pool doc says only dequeue order is FIFO, after three `/code-review` runs and Codex review | [#61](https://github.com/RuqoomTech/Anqa/pull/61) (merged) |
-| 2026-11-23 | Plugin loader: `anqa_plugin_open`/`_get`/`_close` in `anqa_host.h`; `dlopen(RTLD_NOW \| RTLD_LOCAL)` from any path, a bare name means the current directory (never the system library paths); refuses a missing file, a non-library, an unresolved symbol, no `rt_get_plugin`, a NULL table and a wrong ABI version with `plugin <path>: <reason>` messages, logged and returned; five fixture plugins and a loader test that finds them next to itself (#32); unreadable files as IO, full-length messages, err documented as log text, after `/code-review` | [#62](https://github.com/RuqoomTech/Anqa/pull/62) (open) |
+| 2026-11-23 | Plugin loader: `anqa_plugin_open`/`_get`/`_close` in `anqa_host.h`; `dlopen(RTLD_NOW \| RTLD_LOCAL)` from any path, a bare name means the current directory (never the system library paths); refuses a missing file, a non-library, an unresolved symbol, no `rt_get_plugin`, a NULL table and a wrong ABI version with `plugin <path>: <reason>` messages, logged and returned; five fixture plugins and a loader test that finds them next to itself (#32); unreadable files as IO, full-length messages, err documented as log text, after two `/code-review` runs; Android temp fallback `/data/local/tmp` after Codex review | [#62](https://github.com/RuqoomTech/Anqa/pull/62) (merged) |
+| 2026-11-23 | SDL3 `release-3.4.20` (`f00dc919`) as shallow submodule `third_party/SDL`, built from the root CMake (Linux static, Android `libSDL3.so`, no SDL test library); `host_sdl_test` checks the version and starts the event subsystem; six ADR 0007 exceptions in `exceptions.json`; host CI installs SDL's Linux build packages (#33) | PR to be opened |
 
 ## Next up
 Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/2).
-1. #33 to #39: SDL3 submodule, Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
+1. #34 to #39: Vulkan offscreen + golden hash, window/swapchain, audio, input, anqa_run, test plugin.
 2. #40 to #46: Android native build, Vulkan, test plugin on device, frame stats, touch overlay, gamepad, SAF import (need the S26 Ultra).
 
 ## Blockers
@@ -64,7 +65,8 @@ Phase 1 issues in order (task N = issue #(19+N)); see the [milestone](https://gi
 - CMake finds a native Windows Python 3.12 for ctest; the shell's `python3` is MSYS2 3.14. Tests pass on both.
 - Cheap Agent (code worker) has no consent for this repo; the owner chose to have Claude write code directly.
 - JUnit is EPL: allowed as test-only under the build-only rule (ADR 0009). #44 adds the first JVM test, the APK check for test classes and Gradle dependency verification.
-- SDL 3.4.20 audit run (2026-11-19) fails on: hidapi `LICENSE.txt`, `LICENSE-gpl3.txt`, `LICENSE-orig.txt`; `test/COPYING`; BSL-1.0 SPDX in `cmake/GetGitRevisionDescription.cmake(.in)`. All covered by ADR 0007. #33 adds the six entries to `tools/license_audit/exceptions.json` with the submodule (draft entries in the #21 PR description; they pass on a clone of 3.4.20).
+- SDL's six audit exceptions (hidapi tri-license files, `test/COPYING`, the two BSL-1.0 CMake helpers) are in `tools/license_audit/exceptions.json` (#33). Updating SDL: re-run the audit and recheck ADR 0007's table.
+- Local WSL has none of SDL's Linux build packages, and SDL refuses to configure without X11 or Wayland, so configure locally with `cmake --preset linux-debug -DSDL_UNIX_CONSOLE_BUILD=ON` (no windows). Host CI installs the packages and builds the full SDL. #35 (window) needs them locally: ask the owner before installing (2026-11-23). `linux-aarch64` sets `SDL_UNIX_CONSOLE_BUILD=ON` in its preset; it only runs unit tests.
 - Codex reviews every PR automatically (chatgpt-codex-connector). Read its inline comments before merging: `gh api repos/RuqoomTech/Anqa/pulls/<N>/comments`.
 - Windows doesn't record the executable bit: new shell scripts need `git update-index --chmod=+x <file>`.
 - Local Vulkan headers: MSYS2 `mingw-w64-ucrt-x86_64-vulkan-headers` (installed 2026-11-19, header 357). NDK r30 has header 335, Ubuntu 24.04 has 1.3.275. phal.h uses Vulkan 1.1 types only.
