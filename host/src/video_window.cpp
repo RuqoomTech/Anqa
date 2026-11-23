@@ -31,7 +31,12 @@ void destroy_semaphores(Video& v) {
 // Drops the swapchain, e.g. while minimised. The device must be idle with respect to it.
 void release_swapchain(Video& v) {
     if (!v.swapchain) return;
-    v.vkDeviceWaitIdle(v.vk.device);  // presents may still read its images
+    {
+        // Presents may still read its images. Waiting for the device uses its queue, which
+        // video_queue_submit may be using on another thread.
+        std::lock_guard<std::mutex> lock(v.queue_lock);
+        v.vkDeviceWaitIdle(v.vk.device);
+    }
     destroy_semaphores(v);
     v.vkDestroySwapchainKHR(v.vk.device, v.swapchain, nullptr);
     v.swapchain = VK_NULL_HANDLE;
@@ -255,8 +260,9 @@ int window_device(Video& v) {
     return create_swapchain(v);
 }
 
-int window_acquire(Video& v, uint32_t* image, bool* present) {
+int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
     *present = false;
+    *wait = false;
     if (!v.window) return PHAL_OK;
     if (v.recreate || !v.swapchain) {
         const int r = create_swapchain(v);
@@ -275,8 +281,12 @@ int window_acquire(Video& v, uint32_t* image, bool* present) {
     } else if (vr != VK_SUCCESS) {
         return vk_result(vr, "vkAcquireNextImageKHR");
     }
+    *wait = true;
     const int r = record_blit(v, *image);
-    if (r != PHAL_OK) return r;
+    if (r != PHAL_OK) {
+        v.recreate = true;  // the rebuild gives back the image this frame doesn't present
+        return r;
+    }
     *present = true;
     return PHAL_OK;
 }
@@ -299,6 +309,7 @@ int window_present(Video& v, uint32_t image) {
         v.recreate = true;
         return PHAL_OK;
     }
+    if (vr != VK_SUCCESS) v.recreate = true;  // e.g. a lost surface: try a new swapchain next frame
     return vk_result(vr, "vkQueuePresentKHR");
 }
 

@@ -226,7 +226,10 @@ int create_frame(Video& v, uint32_t width, uint32_t height) {
 // loading functions, so every call checks its pointer.
 void destroy(Video* v) {
     if (v->vk.device) {
-        if (v->vkDeviceWaitIdle) v->vkDeviceWaitIdle(v->vk.device);
+        if (v->vkDeviceWaitIdle) {
+            std::lock_guard<std::mutex> lock(v->queue_lock);  // see release_swapchain
+            v->vkDeviceWaitIdle(v->vk.device);
+        }
         anqa::window_destroy_device_objects(*v);
         destroy_frame(*v);  // frame objects exist only once every function loaded
         if (v->fence) v->vkDestroyFence(v->vk.device, v->fence, nullptr);
@@ -459,39 +462,40 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
     if (!cmds || count == 0) return PHAL_ERR_INVALID;
     Video& v = *g_video;
     try {
-        v.submit.reserve(std::size_t{count} + 2);  // + copy + blit, so no push_back allocates
+        v.submit.reserve(std::size_t{count} + 1);  // + copy, so the push_back doesn't allocate
         v.submit.assign(cmds, cmds + count);
         v.submit.push_back(v.copy);
     } catch (const std::bad_alloc&) {
         return PHAL_ERR_NO_MEMORY;  // still in the frame: the plugin may retry
     }
-    // With a window, the frame is also blitted to a swapchain image and presented.
+    // With a window, the frame is also blitted to a swapchain image and presented. A window
+    // problem (logged) only means this frame isn't shown: it still renders.
     uint32_t image = 0;
     bool present = false;
-    if (v.window) {
-        const int r = window_acquire(v, &image, &present);
-        if (r != PHAL_OK) {
-            v.in_frame = false;
-            return r;
-        }
-        if (present) v.submit.push_back(v.blit);
-    }
+    bool wait = false;
+    if (v.window) (void)window_acquire(v, &image, &present, &wait);
+    // The frame and its copy first; then the blit, the only work that waits for the image.
     const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-    VkSubmitInfo si{};
-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = static_cast<uint32_t>(v.submit.size());
-    si.pCommandBuffers = v.submit.data();
+    VkSubmitInfo si[2]{};
+    si[0].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si[0].commandBufferCount = static_cast<uint32_t>(v.submit.size());
+    si[0].pCommandBuffers = v.submit.data();
+    si[1].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    if (wait) {
+        si[1].waitSemaphoreCount = 1;
+        si[1].pWaitSemaphores = &v.acquired;
+        si[1].pWaitDstStageMask = &wait_stage;
+    }
     if (present) {
-        si.waitSemaphoreCount = 1;
-        si.pWaitSemaphores = &v.acquired;
-        si.pWaitDstStageMask = &wait_stage;
-        si.signalSemaphoreCount = 1;
-        si.pSignalSemaphores = &v.rendered[image];
+        si[1].commandBufferCount = 1;
+        si[1].pCommandBuffers = &v.blit;
+        si[1].signalSemaphoreCount = 1;
+        si[1].pSignalSemaphores = &v.rendered[image];
     }
     VkResult vr;
     {
         std::lock_guard<std::mutex> lock(v.queue_lock);
-        vr = v.vkQueueSubmit(v.queue, 1, &si, v.fence);
+        vr = v.vkQueueSubmit(v.queue, wait ? 2 : 1, si, v.fence);
     }
     v.in_frame = false;
     int r = vk_result(vr, "vkQueueSubmit");

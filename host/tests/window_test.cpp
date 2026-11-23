@@ -162,6 +162,15 @@ int main(int argc, char** argv) {
         CHECK(render(r));
     }
 
+    // Closing the window: pump says so from then on.
+    CHECK_EQ(anqa_host_video_pump(), 0);
+    SDL_Event close{};
+    close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    close.window.windowID = SDL_GetWindowID(window);
+    CHECK(SDL_PushEvent(&close));
+    CHECK_EQ(anqa_host_video_pump(), 1);
+    CHECK_EQ(anqa_host_video_pump(), 1);
+
     r.vk.DestroyCommandPool(r.dev, pool, nullptr);
     r.vk.DestroyRenderPass(r.dev, r.rp, nullptr);
     anqa_host_video_stop();

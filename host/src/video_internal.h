@@ -98,8 +98,9 @@ int window_surface(Video& v);  // after the instance
 bool window_can_present(Video& v, VkPhysicalDevice d, uint32_t family);
 int window_device(Video& v);  // after the device: functions, semaphore, blit command buffer
 // Per frame, before the submission: (re)creates the swapchain if needed, acquires an image and
-// records the blit into it. *present says whether this frame is shown (not while minimised).
-int window_acquire(Video& v, uint32_t* image, bool* present);
+// records the blit into it. *present says whether this frame is shown (not while minimised);
+// *wait, whether `acquired` was signalled, so the submission must wait on it (even on error).
+int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait);
 int window_present(Video& v, uint32_t image);  // after the submission
 int window_pump(Video& v);  // window events; 1 once the user asked to close
 void window_destroy_device_objects(Video& v);  // before vkDestroyDevice
