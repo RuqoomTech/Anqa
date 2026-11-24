@@ -121,11 +121,19 @@ typedef struct anqa_video_info {
     uint64_t presents;       /* frames presented since video started */
     uint32_t frame_width;    /* the last finished frame's size, what read_frame copies; 0 if */
     uint32_t frame_height;   /* there is none since the last video_configure */
+    uint32_t refresh_mhz;    /* the window's display refresh rate in mHz; 0 headless or unknown */
 } anqa_video_info;
 /* The device in use, and the window's state after the last frame. Frame thread: the window
  * fields change during video_end_frame. Returns PHAL_OK, PHAL_ERR_INVALID (NULL) or
  * PHAL_ERR_STATE (not started). */
 int anqa_host_video_info(anqa_video_info* out);
+
+/* Shows text in the window's top-left corner, white on black, from the next frame on, until
+ * another call; NULL or "" hides it (#43: the runner's frame counter). Up to 24 characters
+ * from "0123456789 .FPS". It is drawn on the window only, never into the frame read_frame
+ * copies; headless, it's kept but never drawn. Frame thread. Returns PHAL_OK, PHAL_ERR_INVALID
+ * (a character outside the set, or too long) or PHAL_ERR_STATE (video not started). */
+int anqa_host_video_overlay(const char* text);
 
 /* Copies the last frame video_end_frame finished: RGBA8 rows, top to bottom, no padding, so
  * size must be exactly width * height * 4. Frame thread. Returns PHAL_OK, PHAL_ERR_INVALID or
