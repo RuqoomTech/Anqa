@@ -1,6 +1,9 @@
 package com.ruqoomtech.anqa
 
-import android.app.Activity
+import org.libsdl.app.SDLActivity
 
-// Empty shell until the launcher UI lands in Phase 1.
-class MainActivity : Activity()
+// SDL hosts the app (ADR 0007, #40): SDLActivity loads the native libraries and runs SDL_main
+// from the last one, libanqa_host.so, on its own thread.
+class MainActivity : SDLActivity() {
+    override fun getLibraries(): Array<String> = arrayOf("SDL3", "anqa_host")
+}

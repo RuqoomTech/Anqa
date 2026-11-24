@@ -57,7 +57,7 @@ constexpr const char* kLoader = "libvulkan.so";
 #else
 constexpr const char* kLoader = "libvulkan.so.1";
 #endif
-constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+[[maybe_unused]] constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
 
 Video* g_video = nullptr;
 // Since the process started, so errors reported while video stops still count at the next start.
@@ -92,7 +92,7 @@ bool has_extension(PFN_vkEnumerateInstanceExtensionProperties enumerate, const c
     return false;
 }
 
-bool has_layer(PFN_vkEnumerateInstanceLayerProperties enumerate, const char* name) {
+[[maybe_unused]] bool has_layer(PFN_vkEnumerateInstanceLayerProperties enumerate, const char* name) {
     uint32_t count = 0;
     if (enumerate(&count, nullptr) != VK_SUCCESS) return false;
     std::vector<VkLayerProperties> list(count);

@@ -14,6 +14,7 @@ concurrency:
 
 env:
   NDK_VERSION: 30.0.16248370 # same NDK as the dev machine (docs/PROGRESS.md)
+  CMAKE_VERSION: 3.31.6 # the SDK package launcher/build.gradle.kts pins
 
 jobs:
   build:
@@ -39,9 +40,10 @@ jobs:
       - name: Fetch submodules
         run: git submodule update --init --recursive --depth 1
 
-      - name: Install pinned NDK
+      # The NDK, and the CMake the launcher's Gradle build pins (launcher/build.gradle.kts).
+      - name: Install pinned NDK and CMake
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Native build (CMake android-arm64)
@@ -50,8 +52,9 @@ jobs:
           cmake --build --preset android-arm64
           file build/android-arm64/host/host_api_test | tee /dev/stderr | grep -q "ARM aarch64"
 
+      # Release too: its native build (RelWithDebInfo, NDEBUG) compiles code the debug one skips.
       - name: Launcher APK
-        run: ./gradlew :launcher:assembleDebug
+        run: ./gradlew :launcher:assembleDebug :launcher:assembleRelease
 
       - name: Check APK
         run: |
@@ -61,6 +64,12 @@ jobs:
           check com.ruqoomtech.anqa manifest application-id
           check 29 manifest min-sdk
           check 36 manifest target-sdk
+          # The native host and SDL, arm64 only (#40).
+          libs=$("$aa" files list "$apk" | grep '\.so$' | LC_ALL=C sort | tr '\n' ' ')
+          echo "native libraries: $libs"
+          [ "$libs" = "/lib/arm64-v8a/libSDL3.so /lib/arm64-v8a/libanqa_host.so " ]
+          # The icon the native app draws (host/android/main.cpp).
+          "$aa" files list "$apk" | grep -qx /assets/anqa-play-512.png
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

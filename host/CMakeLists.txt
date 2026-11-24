@@ -20,6 +20,13 @@ target_link_libraries(anqa_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})  # roo
 target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window, audio and input (ADR 0007)
 if(ANDROID)
   target_link_libraries(anqa_host PRIVATE log)  # liblog from the NDK sysroot, for logcat
+  # The app's native library (#40), libanqa_host.so: the host plus SDL_main, which SDL's Java
+  # side calls. The launcher's Gradle build builds only this target and packages it with
+  # libSDL3.so.
+  add_library(anqa_app SHARED android/main.cpp)
+  set_target_properties(anqa_app PROPERTIES OUTPUT_NAME anqa_host)
+  target_link_libraries(anqa_app PRIVATE anqa_host SDL3::SDL3)
+  target_compile_options(anqa_app PRIVATE ${ANQA_WARNINGS})
 endif()
 
 # C++ host tests, using tests/check.h (ADR 0009).
