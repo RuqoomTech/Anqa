@@ -82,6 +82,7 @@ struct Video {
     VkSemaphore acquired = VK_NULL_HANDLE;
     VkCommandBuffer blit = VK_NULL_HANDLE;  // frame image to swapchain image, recorded per frame
     bool recreate = false;
+    bool surface_lost = false;  // VK_ERROR_SURFACE_LOST_KHR: the window needs a new surface
     bool close_requested = false;
     uint64_t presents = 0;
 };

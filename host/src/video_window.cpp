@@ -260,10 +260,37 @@ int window_device(Video& v) {
     return create_swapchain(v);
 }
 
+// A lost surface can't be used again, so retrying the swapchain on it never works (Vulkan
+// WSI): the window gets a new one. On failure surface_lost stays set and the next frame retries.
+static int recreate_surface(Video& v) {
+    release_swapchain(v);  // a swapchain can't outlive its surface
+    window_destroy_surface(v);
+    if (!SDL_Vulkan_CreateSurface(v.window, v.vk.instance, nullptr, &v.surface)) {
+        log_line(PHAL_LOG_ERROR, "video: no new Vulkan surface for the window: %s", SDL_GetError());
+        return PHAL_ERR_IO;
+    }
+    VkBool32 supported = VK_FALSE;
+    const int r = vk_result(v.vkGetPhysicalDeviceSurfaceSupportKHR(v.vk.physical_device, v.vk.queue_family,
+                                                                   v.surface, &supported),
+                            "vkGetPhysicalDeviceSurfaceSupportKHR");
+    if (r != PHAL_OK) return r;
+    if (!supported) {
+        log_line(PHAL_LOG_ERROR, "video: the device can't present to the window's new surface");
+        return PHAL_ERR_UNSUPPORTED;
+    }
+    v.surface_lost = false;
+    v.recreate = true;
+    return PHAL_OK;
+}
+
 int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
     *present = false;
     *wait = false;
     if (!v.window) return PHAL_OK;
+    if (v.surface_lost) {
+        const int r = recreate_surface(v);
+        if (r != PHAL_OK) return r;
+    }
     if (v.recreate || !v.swapchain) {
         const int r = create_swapchain(v);
         if (r != PHAL_OK) {
@@ -282,7 +309,8 @@ int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
     if (vr == VK_SUBOPTIMAL_KHR) {
         v.recreate = true;  // still presentable; replaced after this frame
     } else if (vr != VK_SUCCESS) {
-        v.recreate = true;  // e.g. a lost surface, as in window_present
+        v.recreate = true;
+        if (vr == VK_ERROR_SURFACE_LOST_KHR) v.surface_lost = true;
         return vk_result(vr, "vkAcquireNextImageKHR");
     }
     *wait = true;
@@ -313,7 +341,8 @@ int window_present(Video& v, uint32_t image) {
         v.recreate = true;
         return PHAL_OK;
     }
-    if (vr != VK_SUCCESS) v.recreate = true;  // e.g. a lost surface: try a new swapchain next frame
+    if (vr != VK_SUCCESS) v.recreate = true;  // try a new swapchain next frame
+    if (vr == VK_ERROR_SURFACE_LOST_KHR) v.surface_lost = true;  // and a new surface for it
     return vk_result(vr, "vkQueuePresentKHR");
 }
 
