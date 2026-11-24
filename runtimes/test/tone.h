@@ -1,5 +1,5 @@
-// The sine tone the test plugin plays through phal audio (#36, #39). No phal calls, so it
-// moves to runtimes/test/ with pattern.h unchanged.
+// The sine tone the test runtime plays through phal audio (#36, #39). No phal calls: the
+// runtime and the host tone and audio tests share it.
 #pragma once
 
 #include <cmath>

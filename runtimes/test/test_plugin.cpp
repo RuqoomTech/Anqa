@@ -40,6 +40,7 @@ void top_up_audio() {
             char line[96];
             std::snprintf(line, sizeof line, "test runtime: audio_queue failed (%d); sound off", r);
             log_line(PHAL_LOG_WARN, line);
+            host->audio_close();  // not left open for the rest of the run
             audio = false;
             return;
         }
@@ -57,9 +58,10 @@ const char* source_name(uint32_t source) {
 
 // "pad 1 gamepad: SOUTH START  LX +0.5 LY +0.0 RX +0.0 RY -1.0 LT 0.0 RT 1.0"
 void log_pad(uint32_t index, const phal_pad& p) {
-    static const char* const kNames[] = {"SOUTH", "EAST", "WEST", "NORTH", "LB", "RB", "LS", "RS",
-                                         "START", "SELECT", "GUIDE", "UP", "DOWN", "LEFT", "RIGHT"};
-    char line[256];  // the longest line, every button held, is under 200
+    // PHAL_BTN_* order, by position, no console maker's labels.
+    static const char* const kNames[] = {"SOUTH", "EAST", "WEST", "NORTH", "LSHOULDER", "RSHOULDER", "LSTICK",
+                                         "RSTICK", "START", "SELECT", "GUIDE", "UP", "DOWN", "LEFT", "RIGHT"};
+    char line[256];  // the longest line, every button held, is under 220
     if (!p.connected) {
         std::snprintf(line, sizeof line, "pad %u: disconnected", index);
         log_line(PHAL_LOG_INFO, line);
