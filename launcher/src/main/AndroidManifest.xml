@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- SDL's renderer, until Vulkan (#41). Every arm64 device has GLES 2. -->
-    <uses-feature android:glEsVersion="0x00020000" />
+    <!-- Vulkan 1.1, the host's minimum (ADR 0003, #41). -->
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />
     <!-- Used when present, never required (SDL's input code checks at run time). -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

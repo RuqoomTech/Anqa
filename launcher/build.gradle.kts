@@ -1,3 +1,7 @@
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
 }
@@ -38,10 +42,47 @@ android {
         getByName("main") {
             // Launcher icon lives in branding/ so it has one source of truth.
             res.directories.add("../branding/android-res")
-            // The 512 px icon, which the native app draws (host/android/main.cpp).
-            assets.directories.add("../branding/android-assets")
             // SDL's Java side (org.libsdl.app), compiled from the pinned submodule (ADR 0007).
             java.directories.add("../third_party/SDL/android-project/app/src/main/java")
         }
+    }
+}
+
+// The Khronos validation layer for debug APKs only (ADR 0008, #41): the pinned release zip,
+// checked against its SHA-256, and only its arm64-v8a library unpacked into build/. Nothing is
+// committed, and release builds never get it (CI checks the release APK).
+abstract class ValidationLayer : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun unpack() {
+        val zip = URI(url.get()).toURL().openStream().use { it.readBytes() }
+        val digest = MessageDigest.getInstance("SHA-256").digest(zip).joinToString("") { "%02x".format(it) }
+        check(digest == sha256.get()) { "validation layer zip: sha256 $digest, expected ${sha256.get()}" }
+        val out = outputDir.get().asFile.resolve("arm64-v8a/libVkLayer_khronos_validation.so")
+        out.parentFile.mkdirs()
+        ZipInputStream(zip.inputStream()).use { entries ->
+            while (true) {
+                val entry = entries.nextEntry ?: error("validation layer zip: no arm64-v8a library")
+                if (entry.name.endsWith("/arm64-v8a/libVkLayer_khronos_validation.so")) {
+                    out.outputStream().use { entries.copyTo(it) }
+                    return
+                }
+            }
+        }
+    }
+}
+
+val validationLayer = tasks.register<ValidationLayer>("validationLayer") {
+    url = "https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/" +
+        "vulkan-sdk-1.4.363.1/android-binaries-1.4.363.1.zip"
+    sha256 = "2c17b00a95b18fd63244b27332ef86f45c9269769f798a6261ce80b869c41af4"
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(validationLayer, ValidationLayer::outputDir)
     }
 }
