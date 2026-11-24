@@ -2,6 +2,7 @@
 // (SDL window, swapchain, present). Host-internal.
 #pragma once
 
+#include "overlay.h"
 #include "phal.h"
 
 #include <mutex>
@@ -30,7 +31,7 @@ union SDL_Event;
 #define ANQA_VK_SWAPCHAIN_FNS(X)                                                             \
     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR)              \
     X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) X(vkCreateSemaphore) X(vkDestroySemaphore) \
-    X(vkCmdBlitImage) X(vkCmdClearColorImage)
+    X(vkCmdBlitImage) X(vkCmdClearColorImage) X(vkCmdCopyBufferToImage)
 
 namespace anqa {
 
@@ -86,6 +87,13 @@ struct Video {
     bool surface_lost = false;  // VK_ERROR_SURFACE_LOST_KHR: the window needs a new surface
     bool unrotated = false;     // the swapchain skips the surface's rotation (see present_transform)
     uint64_t presents = 0;
+    // The on-screen counter (#43, overlay.h): its text, and the box drawn in a mapped buffer
+    // that is copied onto each swapchain image. scale 0: not drawn for the current text yet.
+    char overlay_text[overlay::kMaxChars + 1] = {};
+    uint32_t overlay_scale = 0;
+    VkBuffer overlay_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory overlay_memory = VK_NULL_HANDLE;
+    uint8_t* overlay_pixels = nullptr;
 };
 
 // The swapchain's transform: IDENTITY whenever the surface allows it, so the system compositor
@@ -103,6 +111,8 @@ inline bool rebuild_on_suboptimal(const Video& v) { return !v.unrotated; }
 
 void log_line(int32_t level, const char* fmt, ...);
 int vk_result(VkResult r, const char* what);
+// The first memory type allowed by `bits` with all of `want`, or -1.
+int memory_type(const Video& v, uint32_t bits, VkMemoryPropertyFlags want);
 
 // video_window.cpp. Before the instance: starts SDL video, opens the window and appends the
 // instance extensions its surface needs.
