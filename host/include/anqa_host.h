@@ -44,6 +44,16 @@ const rt_plugin* anqa_plugin_get(const anqa_plugin* p);
 /* Unloads it; call after rt_plugin.shutdown, or before init. NULL does nothing. */
 void anqa_plugin_close(anqa_plugin* p);
 
+/* ---- Audio ----
+ * Starts SDL's audio subsystem, from the main thread as SDL requires, before the plugin runs
+ * (before rt_plugin.init). Until then phal audio_open refuses with PHAL_ERR_STATE; after it,
+ * the plugin opens and closes its stream from any thread. Returns PHAL_OK, PHAL_ERR_STATE
+ * (already started) or PHAL_ERR_UNSUPPORTED (no audio driver). */
+int anqa_host_audio_start(void);
+/* Closes the plugin's stream if it left one open, then stops the subsystem. Main thread, after
+ * rt_plugin.shutdown. Does nothing if audio isn't started. */
+void anqa_host_audio_stop(void);
+
 /* ---- Video ----
  * Until video starts, the phal video calls refuse with PHAL_ERR_STATE and video_vulkan
  * returns NULL. Start and stop only while no plugin is running (before rt_plugin.init, after

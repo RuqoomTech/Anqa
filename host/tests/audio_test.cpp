@@ -1,6 +1,7 @@
-// phal audio (#36) through phal_api only, on SDL's dummy driver (CTest sets
-// SDL_AUDIO_DRIVER=dummy), which plays in real time with no sound card: bad arguments and calls
-// at the wrong time are refused, a queued tone plays out, and audio closes and opens again.
+// phal audio (#36) through phal_api, on SDL's dummy driver (CTest sets SDL_AUDIO_DRIVER=dummy),
+// which plays in real time with no sound card: bad arguments and calls at the wrong time are
+// refused, a queued tone plays out, audio closes and opens again, and the host's start and stop
+// bracket it all (stop closes a stream left open).
 #include "anqa_host.h"
 #include "check.h"
 #include "tone.h"
@@ -29,6 +30,14 @@ bool drained(const phal_api* api) {
 int main() {
     const phal_api* api = anqa_host_api();
     std::vector<float> samples(2 * 4800);  // 0.1 s of stereo at 48 kHz
+
+    // Not started yet.
+    CHECK_EQ(api->audio_open(48000, 2), PHAL_ERR_STATE);
+    anqa_host_audio_stop();  // does nothing
+    const int started = anqa_host_audio_start();
+    CHECK_EQ(started, PHAL_OK);
+    if (started != PHAL_OK) return check_result();
+    CHECK_EQ(anqa_host_audio_start(), PHAL_ERR_STATE);
 
     // Not open yet.
     CHECK_EQ(api->audio_queue(samples.data(), 10), PHAL_ERR_STATE);
@@ -66,5 +75,16 @@ int main() {
     CHECK_EQ(api->audio_queue(samples.data(), 2205), PHAL_OK);
     CHECK(drained(api));
     api->audio_close();
+
+    // Stop closes a stream the plugin left open; after it, opening is refused again.
+    CHECK_EQ(api->audio_open(48000, 2), PHAL_OK);
+    CHECK_EQ(api->audio_queue(samples.data(), 100), PHAL_OK);
+    anqa_host_audio_stop();
+    CHECK_EQ(api->audio_queued_frames(), 0u);
+    CHECK_EQ(api->audio_queue(samples.data(), 10), PHAL_ERR_STATE);
+    CHECK_EQ(api->audio_open(48000, 2), PHAL_ERR_STATE);
+    anqa_host_audio_stop();  // twice is fine
+    CHECK_EQ(anqa_host_audio_start(), PHAL_OK);  // starts again
+    anqa_host_audio_stop();
     return check_result();
 }
