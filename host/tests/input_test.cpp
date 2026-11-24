@@ -161,6 +161,29 @@ int main() {
     CHECK_EQ(pad(1).buttons, 0u);  // a new gamepad, not the old state
     CHECK(all_zero(pad(3)));
 
+    // Every slot taken: an eighth gamepad waits, and gets the first slot that frees.
+    Gamepad more[5];
+    for (Gamepad& m : more) m = plug_in();  // slots 3 to 7
+    CHECK_EQ(anqa_host_pump(), 0);
+    for (uint32_t i = 1; i < PHAL_MAX_PADS; ++i) CHECK_EQ(pad(i).connected, 1u);
+    Gamepad waiting = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);  // logged: no free slot
+    CHECK(SDL_SetJoystickVirtualButton(waiting.joystick, SDL_GAMEPAD_BUTTON_NORTH, true));
+    unplug(more[1]);  // slot 4
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(4).connected, 1u);
+    CHECK_EQ(pad(4).source, PHAL_PAD_GAMEPAD);
+    CHECK(SDL_SetJoystickVirtualButton(waiting.joystick, SDL_GAMEPAD_BUTTON_NORTH, false));
+    CHECK(SDL_SetJoystickVirtualButton(waiting.joystick, SDL_GAMEPAD_BUTTON_EAST, true));
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(4).buttons, PHAL_BTN_EAST);  // it is the waiting gamepad that moved in
+    unplug(waiting);
+    for (Gamepad& m : more) {
+        if (m.id) unplug(m);
+    }
+    CHECK_EQ(anqa_host_pump(), 0);
+    for (uint32_t i = 3; i < PHAL_MAX_PADS; ++i) CHECK(all_zero(pad(i)));
+
     // The system's quit: the pump says so from then on.
     SDL_Event quit{};
     quit.type = SDL_EVENT_QUIT;

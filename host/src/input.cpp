@@ -108,6 +108,16 @@ void remove_gamepad(SDL_JoystickID id) {
     if (!s) return;
     SDL_CloseGamepad(s->gamepad);
     *s = Slot{};  // disconnected: every field 0
+    // A gamepad that found every slot taken gets the one just freed.
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; ++i) {
+        if (!gamepad_slot(ids[i]) && ids[i] != id) {
+            add_gamepad(ids[i]);
+            break;  // one slot freed
+        }
+    }
+    SDL_free(ids);
 }
 
 void set_axis(phal_pad& pad, uint8_t axis, int16_t value) {

@@ -57,7 +57,8 @@ void anqa_host_audio_stop(void);
 /* ---- Input ----
  * Starts SDL's gamepad support, from the main thread as SDL requires, before the plugin runs.
  * Pads: slot 0 is the keyboard, always connected (keys by position: arrows = D-pad, Z X A S =
- * south east west north, Q W = left and right shoulder, Enter = start, Backspace = select).
+ * south east west north, Q W = left and right shoulder, Enter = start, Backspace = select;
+ * keys only arrive through a video window, so headless it never presses anything).
  * Each gamepad takes the lowest free slot from 1 and keeps it until it disconnects. Until
  * input starts, phal input_pad refuses with PHAL_ERR_STATE. Returns PHAL_OK, PHAL_ERR_STATE
  * (already started) or PHAL_ERR_UNSUPPORTED. */
