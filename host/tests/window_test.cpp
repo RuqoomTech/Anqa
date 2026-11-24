@@ -5,26 +5,21 @@
 // CTest runs it on SDL's offscreen driver (no display needed: VK_EXT_headless_surface) on
 // lavapipe. `host_window_test --visible` uses the real display for about five seconds instead.
 // Exits 77 (skipped) without SDL video or Vulkan, unless ANQA_REQUIRE_VULKAN=1.
-#include "pattern.h"
+#include "frame_check.h"
 
 #include <SDL3/SDL.h>
 
 namespace {
 
-struct Renderer {
-    const phal_api* api;
-    Vk vk;
-    VkDevice dev;
-    VkRenderPass rp;
-    VkCommandBuffer cmd;
-};
+const phal_api* api;
+Renderer r;
 
 // One frame of the pattern, begun and ended.
-bool render(const Renderer& r) {
+bool render() {
     phal_frame frame{};
     frame.size = sizeof frame;
-    if (r.api->video_begin_frame(&frame) != PHAL_OK) return false;
-    return draw(r.api, r.vk, r.dev, r.rp, r.cmd, frame) == PHAL_OK;
+    if (api->video_begin_frame(&frame) != PHAL_OK) return false;
+    return draw(api, r, frame) == PHAL_OK;
 }
 
 anqa_video_info info_now() {
@@ -47,7 +42,7 @@ SDL_Window* host_window() {
 int main(int argc, char** argv) {
     const bool visible = argc > 1 && std::strcmp(argv[1], "--visible") == 0;
     const bool require = vulkan_required();
-    const phal_api* api = anqa_host_api();
+    api = anqa_host_api();
 
     CHECK_EQ(anqa_host_video_start_window(nullptr, 640, 480), PHAL_ERR_INVALID);
     CHECK_EQ(anqa_host_video_start_window("Anqa", 0, 480), PHAL_ERR_INVALID);
@@ -72,37 +67,22 @@ int main(int argc, char** argv) {
     CHECK(window != nullptr);
 
     const phal_vulkan* pv = api->video_vulkan();
-    Renderer r{api, {}, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
-    const bool loaded = pv && window && load(*pv, r.vk);
-    CHECK(loaded);
-    if (!loaded) {
+    const bool made = pv && window && renderer_create(*pv, &r) == PHAL_OK;
+    CHECK(made);
+    if (!made) {
         anqa_host_video_stop();
         return check_result();
     }
-    r.dev = pv->device;
-    r.rp = make_render_pass(r.vk, r.dev);
-    VkCommandPoolCreateInfo pci{};
-    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pci.queueFamilyIndex = pv->queue_family;
-    VkCommandPool pool = VK_NULL_HANDLE;
-    CHECK_EQ(r.vk.CreateCommandPool(r.dev, &pci, nullptr, &pool), VK_SUCCESS);
-    VkCommandBufferAllocateInfo cai{};
-    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cai.commandPool = pool;
-    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cai.commandBufferCount = 1;
-    CHECK_EQ(r.vk.AllocateCommandBuffers(r.dev, &cai, &r.cmd), VK_SUCCESS);
     CHECK_EQ(api->video_configure(kWidth, kHeight), PHAL_OK);
 
     // Frames present, and the frame itself is what the headless test sees.
     CHECK_EQ(anqa_host_pump(), 0);
-    CHECK(render(r));
+    CHECK(render());
     std::vector<unsigned char> pixels(std::size_t{kWidth} * kHeight * 4);
     CHECK_EQ(anqa_host_video_read_frame(pixels.data(), pixels.size()), PHAL_OK);
     check_pixels(pixels, 0);
-    if (lavapipe) CHECK_EQ(fnv1a64(pixels), golden(ANQA_GOLDEN_DIR "/offscreen_pattern.txt"));
-    for (int i = 0; i < 2; ++i) CHECK(render(r));
+    if (lavapipe) CHECK_EQ(fnv1a64(pixels), golden_hash(ANQA_GOLDEN_DIR "/offscreen_pattern.txt"));
+    for (int i = 0; i < 2; ++i) CHECK(render());
     info = info_now();
     CHECK_EQ(info.presents, 3u);
     CHECK(info.window_width > 0 && info.window_height > 0);
@@ -116,8 +96,8 @@ int main(int argc, char** argv) {
         SDL_SyncWindow(window);
         CHECK_EQ(anqa_host_pump(), 0);
         const uint64_t before = info_now().presents;
-        CHECK(render(r));
-        CHECK(render(r));
+        CHECK(render());
+        CHECK(render());
         info = info_now();
         CHECK_EQ(info.presents, before + 2);
         int w = 0;
@@ -142,15 +122,15 @@ int main(int argc, char** argv) {
     }
     CHECK_EQ(anqa_host_pump(), 0);
     const uint64_t before = info_now().presents;
-    CHECK(render(r));
-    CHECK(render(r));
+    CHECK(render());
+    CHECK(render());
     info = info_now();
     CHECK_EQ(info.presents, before);
     CHECK_EQ(info.window_width, 0u);
     CHECK(minimised ? SDL_RestoreWindow(window) : SDL_ShowWindow(window));
     SDL_SyncWindow(window);
     CHECK_EQ(anqa_host_pump(), 0);
-    CHECK(render(r));
+    CHECK(render());
     info = info_now();
     CHECK_EQ(info.presents, before + 1);
     CHECK(info.window_width > 0);
@@ -159,7 +139,7 @@ int main(int argc, char** argv) {
     for (int i = 0; visible && i < 300; ++i) {
         if (anqa_host_pump() == 1) break;
         if (i % 60 == 0) SDL_SetWindowSize(window, 480 + (i / 60) * 80, 360 + (i / 60) * 40);
-        CHECK(render(r));
+        CHECK(render());
     }
 
     // Closing the window: pump says so from then on.
@@ -171,8 +151,7 @@ int main(int argc, char** argv) {
     CHECK_EQ(anqa_host_pump(), 1);
     CHECK_EQ(anqa_host_pump(), 1);
 
-    r.vk.DestroyCommandPool(r.dev, pool, nullptr);
-    r.vk.DestroyRenderPass(r.dev, r.rp, nullptr);
+    renderer_destroy(r);
     anqa_host_video_stop();
     CHECK(api->video_vulkan() == nullptr);
     CHECK(host_window() == nullptr);  // stop closed the window

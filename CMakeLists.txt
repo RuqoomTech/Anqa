@@ -27,6 +27,7 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "")
 add_subdirectory(third_party/SDL)
 
 add_subdirectory(host)
+add_subdirectory(runtimes/test)
 
 # Host-side tool checks (ADR 0001). Not run for cross builds.
 if(NOT CMAKE_CROSSCOMPILING)

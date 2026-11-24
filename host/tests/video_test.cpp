@@ -4,7 +4,7 @@
 // tools/golden/offscreen_pattern.txt.
 // Exits 77 (skipped) when there is no Vulkan loader or device, unless ANQA_REQUIRE_VULKAN=1
 // (CI), which also requires lavapipe and the validation layer.
-#include "pattern.h"
+#include "frame_check.h"
 
 int main() {
     const phal_api* api = anqa_host_api();
@@ -48,10 +48,10 @@ int main() {
 
     const phal_vulkan* pv = api->video_vulkan();
     CHECK(pv != nullptr);
-    Vk vk{};
-    const bool loaded = pv && load(*pv, vk);
-    CHECK(loaded);
-    if (!loaded) {
+    Renderer r;
+    const bool made = pv && renderer_create(*pv, &r) == PHAL_OK;
+    CHECK(made);
+    if (!made) {
         anqa_host_video_stop();
         return check_result();
     }
@@ -59,21 +59,7 @@ int main() {
     CHECK(pv->api_version >= VK_API_VERSION_1_1);
     CHECK(pv->instance != VK_NULL_HANDLE);
     CHECK(pv->physical_device != VK_NULL_HANDLE);
-    const VkDevice dev = pv->device;
-    const VkRenderPass rp = make_render_pass(vk, dev);
-    VkCommandPoolCreateInfo pci{};
-    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pci.queueFamilyIndex = pv->queue_family;
-    VkCommandPool pool = VK_NULL_HANDLE;
-    CHECK_EQ(vk.CreateCommandPool(dev, &pci, nullptr, &pool), VK_SUCCESS);
-    VkCommandBufferAllocateInfo cai{};
-    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cai.commandPool = pool;
-    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cai.commandBufferCount = 1;
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    CHECK_EQ(vk.AllocateCommandBuffers(dev, &cai, &cmd), VK_SUCCESS);
+    const VkCommandBuffer cmd = r.cmd;
 
     // Refusals before a frame image exists or while none is begun.
     CHECK_EQ(api->video_begin_frame(&frame), PHAL_ERR_STATE);  // not configured
@@ -104,7 +90,7 @@ int main() {
     CHECK_EQ(api->video_configure(kWidth, kHeight), PHAL_ERR_STATE);
     CHECK_EQ(api->video_end_frame(nullptr, 1), PHAL_ERR_INVALID);
     CHECK_EQ(api->video_end_frame(&cmd, 0), PHAL_ERR_INVALID);
-    CHECK_EQ(draw(api, vk, dev, rp, cmd, frame), PHAL_OK);
+    CHECK_EQ(draw(api, r, frame), PHAL_OK);
 
     CHECK_EQ(anqa_host_video_read_frame(nullptr, pixels.size()), PHAL_ERR_INVALID);
     CHECK_EQ(anqa_host_video_read_frame(pixels.data(), pixels.size() - 1), PHAL_ERR_INVALID);
@@ -113,7 +99,7 @@ int main() {
     const uint64_t hash = fnv1a64(pixels);
     std::printf("frame 0 hash (FNV-1a 64): %016" PRIx64 "\n", hash);
     if (lavapipe) {
-        const uint64_t want = golden(ANQA_GOLDEN_DIR "/offscreen_pattern.txt");
+        const uint64_t want = golden_hash(ANQA_GOLDEN_DIR "/offscreen_pattern.txt");
         if (hash != want) {
             std::fprintf(stderr, "frame 0 hash %016" PRIx64 ", golden %016" PRIx64 "\n", hash, want);
             print_driver(info);
@@ -128,7 +114,7 @@ int main() {
     frame.size = sizeof frame;
     CHECK_EQ(api->video_begin_frame(&frame), PHAL_OK);
     CHECK_EQ(frame.index, 1u);
-    CHECK_EQ(draw(api, vk, dev, rp, cmd, frame), PHAL_OK);
+    CHECK_EQ(draw(api, r, frame), PHAL_OK);
     CHECK_EQ(anqa_host_video_read_frame(pixels.data(), pixels.size()), PHAL_OK);
     check_pixels(pixels, 1);
 
@@ -136,8 +122,7 @@ int main() {
     CHECK_EQ(api->video_configure(64, 32), PHAL_OK);
     CHECK_EQ(anqa_host_video_read_frame(pixels.data(), 64 * 32 * 4), PHAL_ERR_STATE);
 
-    vk.DestroyCommandPool(dev, pool, nullptr);
-    vk.DestroyRenderPass(dev, rp, nullptr);
+    renderer_destroy(r);
     anqa_host_video_stop();
     CHECK(api->video_vulkan() == nullptr);
     CHECK_EQ(api->video_configure(kWidth, kHeight), PHAL_ERR_STATE);

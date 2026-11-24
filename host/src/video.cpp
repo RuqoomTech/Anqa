@@ -597,6 +597,10 @@ extern "C" int anqa_host_video_info(anqa_video_info* out) {
         out->window_height = v.extent.height;
     }
     out->presents = v.presents;
+    if (v.have_frame) {
+        out->frame_width = v.width;
+        out->frame_height = v.height;
+    }
     return PHAL_OK;
 }
 

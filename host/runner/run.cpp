@@ -1,22 +1,27 @@
 #include "run.h"
 
 #include "anqa_host.h"
+#include "golden.h"
 
 #include <cerrno>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace anqa_run {
 
 const char kUsage[] =
-    "usage: anqa_run [--headless] [--frames N] [--size WxH] [--module PATH] <plugin.so>\n"
+    "usage: anqa_run [--headless] [--frames N] [--size WxH] [--module PATH] [--golden FILE]\n"
+    "                <plugin.so>\n"
     "  --headless     no window: Vulkan without presenting, no sound, no keyboard\n"
     "  --frames N     stop after N frames (N >= 1); by default, run until the game or you quit\n"
     "  --size WxH     window size, 1 to 16384 each (default 1280x720)\n"
     "  --module PATH  the game module passed to the runtime's load\n"
-    "exit: 0 done, 2 usage, 3 bad plugin, 4 video failed to start, 5 plugin error\n";
+    "  --golden FILE  print the last frame's hash; on lavapipe, compare it with FILE\n"
+    "exit: 0 done, 2 usage, 3 bad plugin, 4 video failed to start, 5 plugin error,\n"
+    "      6 golden hash differs (or no frame, or FILE unreadable)\n";
 
 namespace {
 
@@ -61,6 +66,39 @@ int frames_loop(const rt_plugin* rt, uint64_t limit, uint64_t* frames) {
     return kExitOk;
 }
 
+// --golden: hashes the last finished frame and, on lavapipe (the only driver golden files are
+// recorded on, ADR 0008), compares it with the file.
+int check_golden(const std::string& path) {
+    anqa_video_info info{};
+    if (anqa_host_video_info(&info) != PHAL_OK || info.frame_width == 0) {
+        std::fprintf(stderr, "anqa_run: --golden: the plugin finished no frame\n");
+        return kExitGolden;
+    }
+    std::vector<unsigned char> pixels(std::size_t{info.frame_width} * info.frame_height * 4);
+    const int r = anqa_host_video_read_frame(pixels.data(), pixels.size());
+    if (r != PHAL_OK) {
+        fail("--golden: read_frame", r);
+        return kExitGolden;
+    }
+    const uint64_t hash = golden::fnv1a64(pixels.data(), pixels.size());
+    std::printf("anqa_run: frame hash %016" PRIx64 " (%ux%u)\n", hash, info.frame_width, info.frame_height);
+    if (!golden::is_lavapipe(info.device_name)) {
+        std::printf("anqa_run: %s is not lavapipe: golden hash not compared (ADR 0008)\n", info.device_name);
+        return kExitOk;
+    }
+    uint64_t want = 0;
+    if (!golden::read(path.c_str(), &want)) {
+        std::fprintf(stderr, "anqa_run: --golden: no hash in %s\n", path.c_str());
+        return kExitGolden;
+    }
+    if (hash != want) {
+        std::fprintf(stderr, "anqa_run: frame hash %016" PRIx64 " differs from %016" PRIx64 " in %s\n", hash, want,
+                     path.c_str());
+        return kExitGolden;
+    }
+    return kExitOk;
+}
+
 }  // namespace
 
 const char* error_name(int code) {
@@ -89,7 +127,7 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
             return true;
         } else if (arg == "--headless") {
             out->headless = true;
-        } else if (arg == "--frames" || arg == "--size" || arg == "--module") {
+        } else if (arg == "--frames" || arg == "--size" || arg == "--module" || arg == "--golden") {
             if (!has_value) {
                 *error = arg + " needs a value";
                 return false;
@@ -109,10 +147,10 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
                 }
             } else {
                 if (value.empty()) {
-                    *error = "--module: empty path";
+                    *error = arg + ": empty path";
                     return false;
                 }
-                out->module = value;
+                (arg == "--module" ? out->module : out->golden) = value;
             }
         } else if (arg.size() > 1 && arg[0] == '-') {
             *error = "unknown option " + arg;
@@ -175,6 +213,7 @@ int run(const Options& o, uint64_t* frames_run) {
             code = kExitPluginError;
         } else {
             code = frames_loop(rt, o.frames, &frames);
+            if (code == kExitOk && !o.golden.empty()) code = check_golden(o.golden);
         }
         rt->shutdown();  // after a good init, even if load failed: host is valid until then
     }
