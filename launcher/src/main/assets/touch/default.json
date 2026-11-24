@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "buttons": [
+    {"name": "up", "anchor": "left", "x": 0.22, "y": 0.42, "size": 0.13},
+    {"name": "down", "anchor": "left", "x": 0.22, "y": 0.14, "size": 0.13},
+    {"name": "left", "anchor": "left", "x": 0.08, "y": 0.28, "size": 0.13},
+    {"name": "right", "anchor": "left", "x": 0.36, "y": 0.28, "size": 0.13},
+    {"name": "north", "anchor": "right", "x": 0.22, "y": 0.42, "size": 0.13},
+    {"name": "south", "anchor": "right", "x": 0.22, "y": 0.14, "size": 0.13},
+    {"name": "west", "anchor": "right", "x": 0.36, "y": 0.28, "size": 0.13},
+    {"name": "east", "anchor": "right", "x": 0.08, "y": 0.28, "size": 0.13},
+    {"name": "left_shoulder", "anchor": "left", "x": 0.12, "y": 0.62, "size": 0.13},
+    {"name": "right_shoulder", "anchor": "right", "x": 0.12, "y": 0.62, "size": 0.13},
+    {"name": "select", "anchor": "center", "x": -0.1, "y": 0.08, "size": 0.09},
+    {"name": "start", "anchor": "center", "x": 0.1, "y": 0.08, "size": 0.09}
+  ]
+}

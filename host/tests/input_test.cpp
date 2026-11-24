@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <thread>
 
 namespace {
 
@@ -66,6 +67,7 @@ void unplug(Gamepad& g) {
 }  // namespace
 
 int main() {
+    anqa_host_input_touch(PHAL_BTN_SOUTH);  // before input starts: dropped (checked below)
     api = anqa_host_api();
     phal_pad p{};
     p.size = sizeof p;
@@ -204,10 +206,43 @@ int main() {
     CHECK_EQ(anqa_host_pump(), PHAL_ERR_STATE);
     anqa_host_input_stop();  // twice is fine
 
+    anqa_host_input_touch(PHAL_BTN_SOUTH);  // input stopped: dropped
+
     // Starting again is a new run: no quit request, the keyboard back in slot 0.
     CHECK_EQ(anqa_host_input_start(), PHAL_OK);
     CHECK_EQ(anqa_host_pump(), 0);
     CHECK_EQ(pad(0).source, PHAL_PAD_KEYBOARD);
+    CHECK(all_zero(pad(1)));
+
+    // The touch overlay (#44), from another thread as Android's UI thread calls it: a pad of
+    // its own in the lowest free slot on its first press, kept when released.
+    anqa_host_input_touch(0);  // a release before any press: no pad yet
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK(all_zero(pad(1)));
+    std::thread([] { anqa_host_input_touch(PHAL_BTN_SOUTH | PHAL_BTN_DPAD_LEFT); }).join();
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).connected, 1u);
+    CHECK_EQ(pad(1).source, PHAL_PAD_TOUCH);
+    CHECK_EQ(pad(1).buttons, PHAL_BTN_SOUTH | PHAL_BTN_DPAD_LEFT);
+    anqa_host_input_touch(0xffffffffu);  // only real buttons
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).buttons, (PHAL_BTN_DPAD_RIGHT << 1) - 1);
+    anqa_host_input_touch(0);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).connected, 1u);
+    CHECK_EQ(pad(1).buttons, 0u);
+    // A gamepad plugged in now takes the next slot, not the touch pad's.
+    Gamepad after = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(2).source, PHAL_PAD_GAMEPAD);
+    CHECK_EQ(pad(1).source, PHAL_PAD_TOUCH);
+    unplug(after);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).source, PHAL_PAD_TOUCH);
+    anqa_host_input_stop();
+    // A new run starts without it.
+    CHECK_EQ(anqa_host_input_start(), PHAL_OK);
+    CHECK_EQ(anqa_host_pump(), 0);
     CHECK(all_zero(pad(1)));
     anqa_host_input_stop();
     return check_result();

@@ -46,6 +46,11 @@ android {
         }
     }
 
+    // JVM tests of the launcher's plain Kotlin (ADR 0009, #44).
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+    }
+
     sourceSets {
         getByName("main") {
             // Launcher icon lives in branding/ so it has one source of truth.
@@ -54,6 +59,15 @@ android {
             java.directories.add("../third_party/SDL/android-project/app/src/main/java")
         }
     }
+}
+
+// Test-only (ADR 0009): AGP never packages these, and CI fails if one reaches an APK.
+// org.json: the android.jar stubs throw in JVM tests; on the device Android's own is used.
+dependencies {
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.json:json:20260814")
 }
 
 // The Khronos validation layer for debug APKs only (ADR 0008, #41): the pinned release zip,

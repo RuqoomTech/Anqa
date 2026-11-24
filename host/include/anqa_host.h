@@ -66,6 +66,12 @@ int anqa_host_input_start(void);
 /* Closes every gamepad and stops SDL's gamepad support. Main thread, after rt_plugin.shutdown.
  * Does nothing if input isn't started. */
 void anqa_host_input_stop(void);
+/* The touch overlay's buttons held now (PHAL_BTN_* bits; 0 when no finger is on one), from
+ * any thread, e.g. Android's UI thread (#44). The next anqa_host_pump applies it. On its first
+ * press the overlay becomes a PHAL_PAD_TOUCH pad in the lowest free slot from 1, like a
+ * gamepad, and keeps that slot until input stops. Ignored while input isn't started, and when
+ * every slot is taken. A press and release between two pumps is not seen. */
+void anqa_host_input_touch(uint32_t buttons);
 
 /* ---- Events ----
  * Handles every pending SDL event between frames, on the main thread (the frame thread): the
