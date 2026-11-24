@@ -45,7 +45,27 @@ bool parse_side(const std::string& s, uint32_t* out) {
     return true;
 }
 
-void fail(const char* what, int code) { std::fprintf(stderr, "anqa_run: %s: %s\n", what, error_name(code)); }
+// Through phal log, which is stderr on Linux and logcat on Android (an app's stderr goes nowhere).
+void log(int32_t level, const char* line) { anqa_host_api()->log(level, line); }
+
+void fail(const char* what, int code) {
+    char line[512];
+    std::snprintf(line, sizeof line, "anqa_run: %s: %s", what, error_name(code));
+    log(PHAL_LOG_ERROR, line);
+}
+
+// The device, and how video is going: frames, presents, validation errors (#41, #42).
+void log_video(const char* what, uint64_t frames) {
+    anqa_video_info info{};
+    if (anqa_host_video_info(&info) != PHAL_OK) return;
+    char line[512];
+    std::snprintf(line, sizeof line,
+                  "anqa_run: %s: %" PRIu64 " frames, %" PRIu64 " presented, window %ux%u, validation %s, %" PRIu64
+                  " errors",
+                  what, frames, info.presents, info.window_width, info.window_height, info.validation ? "on" : "off",
+                  info.validation_errors);
+    log(info.validation_errors ? PHAL_LOG_ERROR : PHAL_LOG_INFO, line);
+}
 
 int frames_loop(const rt_plugin* rt, uint64_t limit, uint64_t* frames) {
     while (limit == 0 || *frames < limit) {
@@ -57,10 +77,13 @@ int frames_loop(const rt_plugin* rt, uint64_t limit, uint64_t* frames) {
             return kExitPluginError;
         }
         if (r > RT_FRAME_EXIT) {
-            std::fprintf(stderr, "anqa_run: run_frame: unknown result %d\n", r);
+            char line[64];
+            std::snprintf(line, sizeof line, "anqa_run: run_frame: unknown result %d", r);
+            log(PHAL_LOG_ERROR, line);
             return kExitPluginError;
         }
-        ++*frames;
+        // Every 10 s at 60 Hz: on Android the process is often killed without a last line.
+        if (++*frames % 600 == 0) log_video("running", *frames);
         if (r == RT_FRAME_EXIT) return kExitOk;
     }
     return kExitOk;
@@ -188,6 +211,13 @@ int run(const Options& o, uint64_t* frames_run) {
         anqa_plugin_close(plugin);
         return kExitHost;
     }
+    anqa_video_info info{};
+    anqa_host_video_info(&info);
+    char line[512];
+    std::snprintf(line, sizeof line, "anqa_run: %s, Vulkan %u.%u.%u", info.device_name,
+                  VK_API_VERSION_MAJOR(info.api_version), VK_API_VERSION_MINOR(info.api_version),
+                  VK_API_VERSION_PATCH(info.api_version));
+    log(PHAL_LOG_INFO, line);
     // A game runs without sound or pads; it just gets PHAL_ERR_STATE from them.
     r = anqa_host_audio_start();
     if (r != PHAL_OK) fail("audio (running without sound)", r);
@@ -213,6 +243,7 @@ int run(const Options& o, uint64_t* frames_run) {
             code = kExitPluginError;
         } else {
             code = frames_loop(rt, o.frames, &frames);
+            log_video("done", frames);
             if (code == kExitOk && !o.golden.empty()) code = check_golden(o.golden);
         }
         rt->shutdown();  // after a good init, even if load failed: host is valid until then

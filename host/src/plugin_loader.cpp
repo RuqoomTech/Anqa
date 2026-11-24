@@ -77,7 +77,13 @@ extern "C" int anqa_plugin_open(const char* path, anqa_plugin** out, char* err, 
     }
     if (rc == PHAL_OK && !(*out = new (std::nothrow) anqa_plugin{handle, p}))
         rc = refuse(PHAL_ERR_NO_MEMORY, path, err, err_size, "out of memory");
-    if (rc != PHAL_OK) dlclose(handle);  // after the messages: they read the plugin's memory
+    if (rc != PHAL_OK) {
+        dlclose(handle);  // after the messages: they read the plugin's memory
+        return rc;
+    }
+    char line[4096 + 128];
+    std::snprintf(line, sizeof line, "plugin %s: platform %s, ABI v%u", path, p->platform_id, p->abi_version);
+    anqa::log(PHAL_LOG_INFO, line);
     return rc;
 }
 
