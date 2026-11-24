@@ -76,4 +76,9 @@ int video_begin_frame(phal_frame* out);
 int video_end_frame(const VkCommandBuffer* cmds, uint32_t count);
 int video_queue_submit(const VkSubmitInfo* submits, uint32_t count, VkFence fence);
 
+int audio_open(uint32_t sample_rate, uint32_t channels);
+int audio_queue(const float* samples, uint32_t frames);
+uint32_t audio_queued_frames();
+void audio_close();
+
 }  // namespace anqa
