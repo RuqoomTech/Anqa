@@ -25,8 +25,7 @@ if(ANDROID)
   # libSDL3.so.
   add_library(anqa_app SHARED android/main.cpp)
   set_target_properties(anqa_app PROPERTIES OUTPUT_NAME anqa_host)
-  target_link_libraries(anqa_app PRIVATE anqa_host SDL3::SDL3)
-  target_include_directories(anqa_app PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/test)  # pattern.h
+  target_link_libraries(anqa_app PRIVATE anqa_run_lib SDL3::SDL3)  # anqa_run_lib: below
   target_compile_options(anqa_app PRIVATE ${ANQA_WARNINGS})
 endif()
 
@@ -134,12 +133,14 @@ target_link_libraries(host_input_test PRIVATE anqa_host SDL3::SDL3)  # plays the
 target_compile_options(host_input_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_input_test COMMAND host_input_test)
 set_tests_properties(host_input_test PROPERTIES TIMEOUT 60)
-# anqa_run, the Linux runner (#38): a library, so its test drives it in-process, and the
-# program. Fixture plugins as for the loader; the runs need Vulkan (77 = skipped).
+# The runner (#38): a library, so its test drives it in-process and the Android app (#42) runs
+# plugins with it, and the Linux program anqa_run. Fixture plugins as for the loader; the runs
+# need Vulkan (77 = skipped).
+add_library(anqa_run_lib STATIC runner/run.cpp)
+target_include_directories(anqa_run_lib PUBLIC runner)
+target_link_libraries(anqa_run_lib PUBLIC anqa_host)
+target_compile_options(anqa_run_lib PRIVATE ${ANQA_WARNINGS})
 if(NOT ANDROID)
-  add_library(anqa_run_lib STATIC runner/run.cpp)
-  target_include_directories(anqa_run_lib PUBLIC runner)
-  target_link_libraries(anqa_run_lib PUBLIC anqa_host)
   add_executable(anqa_run runner/main.cpp)
   target_link_libraries(anqa_run PRIVATE anqa_run_lib)
   set(ANQA_RUNNER_PLUGINS)
@@ -158,7 +159,7 @@ if(NOT ANDROID)
   target_compile_definitions(host_runner_test PRIVATE ANQA_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tools/golden"
     ANQA_TEST_RUNTIME="$<TARGET_FILE:anqa_runtime_test>")
   add_dependencies(host_runner_test ${ANQA_RUNNER_PLUGINS} anqa_runtime_test)
-  foreach(target anqa_run_lib anqa_run host_runner_test)
+  foreach(target anqa_run host_runner_test)
     target_compile_options(${target} PRIVATE ${ANQA_WARNINGS})
   endforeach()
   add_test(NAME host_runner_test COMMAND host_runner_test)
@@ -171,6 +172,11 @@ if(NOT ANDROID)
     --golden ${CMAKE_SOURCE_DIR}/tools/golden/test_plugin.txt $<TARGET_FILE:anqa_runtime_test>)
   set_tests_properties(test_plugin_golden PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 120
     ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
+  # The loader names the runtime's platform and ABI (#42); passes without Vulkan too, since
+  # the plugin opens before video starts (a pass regex ignores the exit code).
+  add_test(NAME test_plugin_loaded COMMAND anqa_run --headless --frames 1 $<TARGET_FILE:anqa_runtime_test>)
+  set_tests_properties(test_plugin_loaded PROPERTIES TIMEOUT 60 ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*"
+    PASS_REGULAR_EXPRESSION "plugin [^\n]*libanqa_runtime_test\\.so: platform test, ABI v1")
   add_test(NAME anqa_run_usage COMMAND anqa_run)
   set_tests_properties(anqa_run_usage PROPERTIES PASS_REGULAR_EXPRESSION "anqa_run: no plugin given")
 endif()
