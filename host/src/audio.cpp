@@ -64,8 +64,9 @@ int audio_queue(const float* samples, uint32_t frames) {
     return PHAL_OK;
 }
 
-// At a rate other than the device's this includes the few frames SDL's resampler holds until
-// more arrive.
+// The stream's input queue. At a rate other than the device's this includes the few frames
+// SDL's resampler holds until more arrive; it leaves out the device's own buffer (a few ms),
+// which SDL has already taken.
 uint32_t audio_queued_frames() {
     std::lock_guard<std::mutex> lock(g_lock);
     if (!g_stream) return 0;
@@ -94,8 +95,11 @@ extern "C" int anqa_host_audio_start(void) {
 }
 
 extern "C" void anqa_host_audio_stop(void) {
-    anqa::audio_close();  // in case the plugin left it open
-    std::lock_guard<std::mutex> lock(anqa::g_lock);
+    std::lock_guard<std::mutex> lock(anqa::g_lock);  // one lock: no open can slip in before the quit
+    if (anqa::g_stream) {  // the plugin left it open
+        SDL_DestroyAudioStream(anqa::g_stream);
+        anqa::g_stream = nullptr;
+    }
     if (!anqa::g_started) return;
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
     anqa::g_started = false;

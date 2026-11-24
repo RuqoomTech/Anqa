@@ -25,6 +25,21 @@ bool drained(const phal_api* api) {
     return true;
 }
 
+// A plugin's audio thread: opens, queues and closes its own stream, off the main thread.
+struct OffMain {
+    const phal_api* api;
+    int opened, queued;
+};
+void off_main(void* user) {
+    auto* t = static_cast<OffMain*>(user);
+    std::vector<float> samples(480);
+    Tone tone = tone_make(440, 48000, 0.25f);
+    tone_fill(tone, samples.data(), 480, 1);
+    t->opened = t->api->audio_open(48000, 1);
+    t->queued = t->api->audio_queue(samples.data(), 480);
+    t->api->audio_close();
+}
+
 }  // namespace
 
 int main() {
@@ -75,6 +90,15 @@ int main() {
     CHECK_EQ(api->audio_queue(samples.data(), 2205), PHAL_OK);
     CHECK(drained(api));
     api->audio_close();
+
+    // From another thread, as a plugin's audio thread would.
+    OffMain off{api, -100, -100};
+    phal_thread* thread = nullptr;
+    CHECK_EQ(api->thread_create(off_main, &off, "audio", PHAL_CORE_ANY, &thread), PHAL_OK);
+    if (thread) CHECK_EQ(api->thread_join(thread), PHAL_OK);
+    CHECK_EQ(off.opened, PHAL_OK);
+    CHECK_EQ(off.queued, PHAL_OK);
+    CHECK_EQ(api->audio_queued_frames(), 0u);  // it closed its stream
 
     // Stop closes a stream the plugin left open; after it, opening is refused again.
     CHECK_EQ(api->audio_open(48000, 2), PHAL_OK);

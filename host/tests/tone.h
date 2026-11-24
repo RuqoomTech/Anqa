@@ -23,6 +23,6 @@ inline void tone_fill(Tone& t, float* out, uint32_t frames, uint32_t channels) {
         const float s = t.amplitude * static_cast<float>(std::sin(2 * std::numbers::pi * t.phase));
         for (uint32_t c = 0; c < channels; ++c) *out++ = s;
         t.phase += t.step;
-        if (t.phase >= 1) t.phase -= 1;
+        t.phase -= std::floor(t.phase);  // back into [0, 1), even for steps over 1
     }
 }
