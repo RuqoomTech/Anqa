@@ -32,7 +32,8 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error);
 
 // Runs the plugin and returns an exit code. *frames_run counts the frames that finished
 // (RT_FRAME_CONTINUE or RT_FRAME_EXIT). Every host part it started is stopped again, so it
-// can run more than once in one process.
+// can run more than once in one process; but a headless run sets SDL_AUDIO_DRIVER=dummy (if
+// unset) for the rest of the process, so later windowed runs are silent too.
 int run(const Options& options, uint64_t* frames_run);
 
 // "PHAL_ERR_IO" and so on.

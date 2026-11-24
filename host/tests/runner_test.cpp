@@ -60,6 +60,10 @@ void check_parse() {
     CHECK_EQ(error, std::string("unknown option --fast"));
     CHECK(!parse({"x.so", "--frames"}, &o, &error));
     CHECK_EQ(error, std::string("--frames needs a value"));
+    CHECK(!parse({"--module", "--headless", "x.so"}, &o, &error));  // never taken as a value
+    CHECK_EQ(error, std::string("--module needs a value"));
+    CHECK(!parse({"--frames", "--size", "2x2", "x.so"}, &o, &error));
+    CHECK_EQ(error, std::string("--frames needs a value"));
     for (const char* bad : {"0", "-1", " 5", "5x", "", "18446744073709551616"}) {
         CHECK(!parse({"--frames", bad, "x.so"}, &o));
     }
@@ -73,9 +77,12 @@ void check_parse() {
 
 std::string fixture(const char* variant) { return g_fixtures + "/runner_plugin_" + variant + ".so"; }
 
-int run(const char* variant, uint64_t frames_limit, uint64_t* frames, const char* module = "game.so") {
+int run(const char* variant, uint64_t frames_limit, uint64_t* frames, const char* module = "game.so",
+        bool headless = true) {
     anqa_run::Options o;
-    o.headless = true;
+    o.headless = headless;
+    o.width = 320;
+    o.height = 240;
     o.frames = frames_limit;
     o.module = module;
     o.plugin = fixture(variant);
@@ -84,8 +91,22 @@ int run(const char* variant, uint64_t frames_limit, uint64_t* frames, const char
 
 }  // namespace
 
+// The program's own exit codes, before anything starts.
+void check_main() {
+    std::vector<char*> argv{const_cast<char*>("anqa_run")};
+    CHECK_EQ(anqa_run::main(1, argv.data()), anqa_run::kExitUsage);
+    argv.push_back(const_cast<char*>("--frames"));
+    argv.push_back(const_cast<char*>("0"));
+    CHECK_EQ(anqa_run::main(3, argv.data()), anqa_run::kExitUsage);
+    argv[1] = const_cast<char*>("--help");
+    CHECK_EQ(anqa_run::main(2, argv.data()), anqa_run::kExitOk);
+    argv[1] = const_cast<char*>("/nonexistent/runner_plugin.so");
+    CHECK_EQ(anqa_run::main(2, argv.data()), anqa_run::kExitPlugin);
+}
+
 int main() {
     check_parse();
+    check_main();
     CHECK_EQ(std::string(anqa_run::error_name(PHAL_ERR_IO)), std::string("PHAL_ERR_IO"));
     CHECK_EQ(std::string(anqa_run::error_name(-100)), std::string("unknown error"));
 
@@ -125,11 +146,18 @@ int main() {
     CHECK_EQ(frames, uint64_t{0});
     CHECK_EQ(run("ok", 3, &frames, "other.so"), anqa_run::kExitPluginError);  // load saw the path
     CHECK_EQ(frames, uint64_t{0});
+    // In a window too (SDL's offscreen driver, set by CTest).
+    CHECK_EQ(run("ok", 3, &frames, "game.so", false), anqa_run::kExitOk);
+    CHECK_EQ(frames, uint64_t{3});
     // After all that, everything still starts: each run stopped what it started.
     CHECK_EQ(run("ok", 1, &frames), anqa_run::kExitOk);
     CHECK_EQ(frames, uint64_t{1});
     // And nothing is left started: each part starts here, so none was still on.
     CHECK_EQ(anqa_host_video_start_headless(), PHAL_OK);
+    // Nor did any run upset Vulkan: the layer counts errors since the process started.
+    anqa_video_info info{};
+    CHECK_EQ(anqa_host_video_info(&info), PHAL_OK);
+    CHECK_EQ(info.validation_errors, uint64_t{0});
     CHECK_EQ(anqa_host_audio_start(), PHAL_OK);
     CHECK_EQ(anqa_host_input_start(), PHAL_OK);
     anqa_host_input_stop();

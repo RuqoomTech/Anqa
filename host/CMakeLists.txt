@@ -144,8 +144,9 @@ if(NOT ANDROID)
   endforeach()
   add_test(NAME host_runner_test COMMAND host_runner_test)
   set_tests_properties(host_runner_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
-    ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_AUDIO_DRIVER=dummy")
-  # The program itself: 60 frames headless (4 = video can't start: no Vulkan), and its usage.
+    ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_AUDIO_DRIVER=dummy;SDL_VIDEO_DRIVER=offscreen")
+  # The program itself: 60 frames headless (4 = video can't start: no Vulkan), and its usage
+  # message (host_runner_test checks the exit codes).
   add_test(NAME anqa_run_headless
     COMMAND anqa_run --headless --frames 60 $<TARGET_FILE:runner_plugin_ok>)
   set_tests_properties(anqa_run_headless PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 120

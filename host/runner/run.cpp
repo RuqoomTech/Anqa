@@ -82,7 +82,8 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
     *out = Options{};
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        const bool has_value = i + 1 < argc;
+        // The next argument, unless it's missing or another option ("--module --headless").
+        const bool has_value = i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0;
         if (arg == "--help" || arg == "-h") {
             out->help = true;
             return true;
