@@ -55,9 +55,15 @@ int create_swapchain(Video& v) {
         release_swapchain(v);
         return PHAL_OK;
     }
+    // Android destroys the window's surface while the app is in the background, so these calls
+    // are often the first to find it lost: the next frame then makes a new one (#41).
+    const auto surface_result = [&v](VkResult vr, const char* what) {
+        if (vr == VK_ERROR_SURFACE_LOST_KHR) v.surface_lost = true;
+        return vk_result(vr, what);
+    };
     VkSurfaceCapabilitiesKHR caps;
-    int r = vk_result(v.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(v.vk.physical_device, v.surface, &caps),
-                      "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+    int r = surface_result(v.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(v.vk.physical_device, v.surface, &caps),
+                           "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
     if (r != PHAL_OK) return r;
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == UINT32_MAX) {  // the surface takes the swapchain's size
@@ -76,12 +82,12 @@ int create_swapchain(Video& v) {
     // UNORM, so the frame's 8-bit values reach the screen unchanged. Both formats can be
     // blitted to on every Vulkan device.
     uint32_t count = 0;
-    r = vk_result(v.vkGetPhysicalDeviceSurfaceFormatsKHR(v.vk.physical_device, v.surface, &count, nullptr),
-                  "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    r = surface_result(v.vkGetPhysicalDeviceSurfaceFormatsKHR(v.vk.physical_device, v.surface, &count, nullptr),
+                       "vkGetPhysicalDeviceSurfaceFormatsKHR");
     if (r != PHAL_OK) return r;
     std::vector<VkSurfaceFormatKHR> formats(count);
-    r = vk_result(v.vkGetPhysicalDeviceSurfaceFormatsKHR(v.vk.physical_device, v.surface, &count, formats.data()),
-                  "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    r = surface_result(v.vkGetPhysicalDeviceSurfaceFormatsKHR(v.vk.physical_device, v.surface, &count, formats.data()),
+                       "vkGetPhysicalDeviceSurfaceFormatsKHR");
     if (r != PHAL_OK) return r;
     const VkSurfaceFormatKHR* format = nullptr;
     for (const auto& f : formats) {
@@ -107,7 +113,7 @@ int create_swapchain(Video& v) {
     sci.imageArrayLayers = 1;
     sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    sci.preTransform = caps.currentTransform;
+    sci.preTransform = present_transform(caps);
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & sci.compositeAlpha)) {  // some surfaces only offer another
         sci.compositeAlpha = static_cast<VkCompositeAlphaFlagBitsKHR>(
@@ -117,11 +123,12 @@ int create_swapchain(Video& v) {
     sci.clipped = VK_TRUE;
     sci.oldSwapchain = v.swapchain;
     VkSwapchainKHR fresh = VK_NULL_HANDLE;
-    r = vk_result(v.vkCreateSwapchainKHR(v.vk.device, &sci, nullptr, &fresh), "vkCreateSwapchainKHR");
+    r = surface_result(v.vkCreateSwapchainKHR(v.vk.device, &sci, nullptr, &fresh), "vkCreateSwapchainKHR");
     release_swapchain(v);  // retired by the create, whether it worked or not
     if (r != PHAL_OK) return r;
     v.swapchain = fresh;
     v.extent = extent;
+    v.unrotated = sci.preTransform != caps.currentTransform;
     v.swap_format = format->format;
 
     r = vk_result(v.vkGetSwapchainImagesKHR(v.vk.device, v.swapchain, &count, nullptr), "vkGetSwapchainImagesKHR");
@@ -314,7 +321,7 @@ int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
         return PHAL_OK;
     }
     if (vr == VK_SUBOPTIMAL_KHR) {
-        v.recreate = true;  // still presentable; replaced after this frame
+        if (rebuild_on_suboptimal(v)) v.recreate = true;  // still presentable; replaced after this frame
     } else if (vr != VK_SUCCESS) {
         v.recreate = true;
         if (vr == VK_ERROR_SURFACE_LOST_KHR) v.surface_lost = true;
@@ -344,7 +351,11 @@ int window_present(Video& v, uint32_t image) {
         vr = v.vkQueuePresentKHR(v.queue, &pi);
     }
     if (vr == VK_SUCCESS || vr == VK_SUBOPTIMAL_KHR) ++v.presents;
-    if (vr == VK_SUBOPTIMAL_KHR || vr == VK_ERROR_OUT_OF_DATE_KHR) {
+    if (vr == VK_SUBOPTIMAL_KHR) {
+        if (rebuild_on_suboptimal(v)) v.recreate = true;
+        return PHAL_OK;
+    }
+    if (vr == VK_ERROR_OUT_OF_DATE_KHR) {
         v.recreate = true;
         return PHAL_OK;
     }

@@ -26,6 +26,7 @@ if(ANDROID)
   add_library(anqa_app SHARED android/main.cpp)
   set_target_properties(anqa_app PROPERTIES OUTPUT_NAME anqa_host)
   target_link_libraries(anqa_app PRIVATE anqa_host SDL3::SDL3)
+  target_include_directories(anqa_app PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/test)  # pattern.h
   target_compile_options(anqa_app PRIVATE ${ANQA_WARNINGS})
 endif()
 
@@ -53,6 +54,12 @@ foreach(test host_threads_test host_thread_pool_test)
   add_test(NAME ${test} COMMAND ${test})
   set_tests_properties(${test} PROPERTIES TIMEOUT 60)  # a lost wake-up would hang
 endforeach()
+# The swapchain's transform rules, from host/src/video_internal.h (#41).
+add_executable(host_video_transform_test tests/video_transform_test.cpp)
+target_include_directories(host_video_transform_test PRIVATE src)
+target_link_libraries(host_video_transform_test PRIVATE anqa_host)
+target_compile_options(host_video_transform_test PRIVATE ${ANQA_WARNINGS})
+add_test(NAME host_video_transform_test COMMAND host_video_transform_test)
 if(ANQA_FIBER_TEST_ASM)
   add_executable(host_fiber_test tests/fiber_test.cpp ${ANQA_FIBER_TEST_ASM})
   target_link_libraries(host_fiber_test PRIVATE anqa_host)
