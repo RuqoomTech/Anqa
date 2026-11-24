@@ -553,7 +553,7 @@ int start_video(const char* title, uint32_t width, uint32_t height) {
         return r;
     }
     g_video = v;
-    if (title) anqa::pump_reset();  // a new window: an earlier close request is over
+    anqa::pump_reset();  // a new run: an earlier quit request is over
     return PHAL_OK;
 }
 

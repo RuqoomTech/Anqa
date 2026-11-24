@@ -190,6 +190,12 @@ int main() {
     CHECK(SDL_PushEvent(&quit));
     CHECK_EQ(anqa_host_pump(), 1);
     CHECK_EQ(anqa_host_pump(), 1);
+    // A new run, here headless video with input still on, starts without that quit (needs
+    // Vulkan; skipped where there is none).
+    if (anqa_host_video_start_headless() == PHAL_OK) {
+        CHECK_EQ(anqa_host_pump(), 0);
+        anqa_host_video_stop();
+    }
 
     unplug(again);
     unplug(second);
