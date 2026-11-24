@@ -84,8 +84,22 @@ struct Video {
     VkCommandBuffer blit = VK_NULL_HANDLE;  // frame image to swapchain image, recorded per frame
     bool recreate = false;
     bool surface_lost = false;  // VK_ERROR_SURFACE_LOST_KHR: the window needs a new surface
+    bool unrotated = false;     // the swapchain skips the surface's rotation (see present_transform)
     uint64_t presents = 0;
 };
+
+// The swapchain's transform: IDENTITY whenever the surface allows it, so the system compositor
+// rotates the image (Android in landscape) and the blit, which can't rotate, never has to.
+// Otherwise the surface's own.
+inline VkSurfaceTransformFlagBitsKHR present_transform(const VkSurfaceCapabilitiesKHR& caps) {
+    return (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+                                                                               : caps.currentTransform;
+}
+
+// Whether VK_SUBOPTIMAL_KHR from acquire or present should rebuild the swapchain. Not for an
+// unrotated one: Android (10 and later) reports it every frame then, and a rebuild changes
+// nothing. Size changes still arrive as window events, and OUT_OF_DATE still rebuilds.
+inline bool rebuild_on_suboptimal(const Video& v) { return !v.unrotated; }
 
 void log_line(int32_t level, const char* fmt, ...);
 int vk_result(VkResult r, const char* what);
