@@ -11,8 +11,8 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdio>
+#include <mutex>
 
 namespace anqa {
 namespace {
@@ -29,7 +29,10 @@ bool g_started = false;
 std::array<Slot, PHAL_MAX_PADS> g_live;
 std::array<phal_pad, PHAL_MAX_PADS> g_snapshot{};
 uint32_t g_touch_registered = 0;          // SDL's event type for touches, registered once
-std::atomic<uint32_t> g_touch_event{0};  // the same while input runs, else 0: touches dropped
+// The same while input runs, else 0: touches dropped. The lock makes a push and a stop or
+// start one at a time, so a push from the UI thread lands wholly in one run.
+std::mutex g_touch_lock;
+uint32_t g_touch_event = 0;
 int g_touch_slot = -1;                    // the touch pad's slot, from its first press
 constexpr uint32_t kAllButtons = (PHAL_BTN_DPAD_RIGHT << 1) - 1;
 
@@ -227,9 +230,10 @@ extern "C" int anqa_host_input_start(void) {
     g_live[kKeyboard].pad.connected = 1;
     g_live[kKeyboard].pad.source = PHAL_PAD_KEYBOARD;
     if (!g_touch_registered) g_touch_registered = SDL_RegisterEvents(1);  // 0: none left, no touch
-    // A touch pushed as the last run stopped (after stop's flush) must not press for this one.
-    if (g_touch_registered) SDL_FlushEvent(g_touch_registered);
-    g_touch_event = g_touch_registered;
+    {
+        std::lock_guard<std::mutex> lock(g_touch_lock);
+        g_touch_event = g_touch_registered;
+    }
     g_started = true;
     input_snapshot();
     pump_reset();
@@ -239,15 +243,19 @@ extern "C" int anqa_host_input_start(void) {
 extern "C" void anqa_host_input_stop(void) {
     using namespace anqa;
     if (!g_started) return;
-    g_touch_event = 0;
-    if (g_touch_registered) SDL_FlushEvent(g_touch_registered);  // queued, never pumped: dropped
+    {
+        std::lock_guard<std::mutex> lock(g_touch_lock);
+        g_touch_event = 0;
+        if (g_touch_registered) SDL_FlushEvent(g_touch_registered);  // queued, never pumped: dropped
+    }
     reset();
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     g_started = false;
 }
 
 extern "C" void anqa_host_input_touch(uint32_t buttons) {
-    const uint32_t type = anqa::g_touch_event.load();
+    std::lock_guard<std::mutex> lock(anqa::g_touch_lock);
+    const uint32_t type = anqa::g_touch_event;
     if (type == 0) return;
     SDL_Event e{};
     e.type = type;
