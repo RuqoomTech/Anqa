@@ -117,6 +117,43 @@ target_link_libraries(host_input_test PRIVATE anqa_host SDL3::SDL3)  # plays the
 target_compile_options(host_input_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_input_test COMMAND host_input_test)
 set_tests_properties(host_input_test PROPERTIES TIMEOUT 60)
+# anqa_run, the Linux runner (#38): a library, so its test drives it in-process, and the
+# program. Fixture plugins as for the loader; the runs need Vulkan (77 = skipped).
+if(NOT ANDROID)
+  add_library(anqa_run_lib STATIC runner/run.cpp)
+  target_include_directories(anqa_run_lib PUBLIC runner)
+  target_link_libraries(anqa_run_lib PUBLIC anqa_host)
+  add_executable(anqa_run runner/main.cpp)
+  target_link_libraries(anqa_run PRIVATE anqa_run_lib)
+  set(ANQA_RUNNER_PLUGINS)
+  foreach(variant ok exit frame_error bad_result init_error load_error)
+    string(TOUPPER ${variant} upper)
+    add_library(runner_plugin_${variant} MODULE tests/plugins/runner_plugin.c)
+    target_compile_definitions(runner_plugin_${variant} PRIVATE RUNNER_${upper})
+    target_include_directories(runner_plugin_${variant} PRIVATE include)
+    set_target_properties(runner_plugin_${variant} PROPERTIES PREFIX "" C_STANDARD 11
+      C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_compile_options(runner_plugin_${variant} PRIVATE ${ANQA_WARNINGS} -pedantic)
+    list(APPEND ANQA_RUNNER_PLUGINS runner_plugin_${variant})
+  endforeach()
+  add_executable(host_runner_test tests/runner_test.cpp)
+  target_link_libraries(host_runner_test PRIVATE anqa_run_lib)
+  add_dependencies(host_runner_test ${ANQA_RUNNER_PLUGINS})
+  foreach(target anqa_run_lib anqa_run host_runner_test)
+    target_compile_options(${target} PRIVATE ${ANQA_WARNINGS})
+  endforeach()
+  add_test(NAME host_runner_test COMMAND host_runner_test)
+  set_tests_properties(host_runner_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+    ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_AUDIO_DRIVER=dummy;SDL_VIDEO_DRIVER=offscreen")
+  # The program itself: 60 frames headless (4 = video can't start: no Vulkan), and its usage
+  # message (host_runner_test checks the exit codes).
+  add_test(NAME anqa_run_headless
+    COMMAND anqa_run --headless --frames 60 $<TARGET_FILE:runner_plugin_ok>)
+  set_tests_properties(anqa_run_headless PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "anqa_run: 60 frames" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
+  add_test(NAME anqa_run_usage COMMAND anqa_run)
+  set_tests_properties(anqa_run_usage PROPERTIES PASS_REGULAR_EXPRESSION "anqa_run: no plugin given")
+endif()
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)

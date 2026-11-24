@@ -1,0 +1,207 @@
+#include "run.h"
+
+#include "anqa_host.h"
+
+#include <cerrno>
+#include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace anqa_run {
+
+const char kUsage[] =
+    "usage: anqa_run [--headless] [--frames N] [--size WxH] [--module PATH] <plugin.so>\n"
+    "  --headless     no window: Vulkan without presenting, no sound, no keyboard\n"
+    "  --frames N     stop after N frames (N >= 1); by default, run until the game or you quit\n"
+    "  --size WxH     window size, 1 to 16384 each (default 1280x720)\n"
+    "  --module PATH  the game module passed to the runtime's load\n"
+    "exit: 0 done, 2 usage, 3 bad plugin, 4 video failed to start, 5 plugin error\n";
+
+namespace {
+
+constexpr uint64_t kMaxSide = 16384;
+
+// Digits only: strtoull alone would take "-1", " 5" and "5x".
+bool parse_u64(const char* s, uint64_t* out) {
+    if (!*s) return false;
+    for (const char* c = s; *c; ++c) {
+        if (*c < '0' || *c > '9') return false;
+    }
+    errno = 0;
+    *out = std::strtoull(s, nullptr, 10);
+    return errno == 0;
+}
+
+bool parse_side(const std::string& s, uint32_t* out) {
+    uint64_t v = 0;
+    if (!parse_u64(s.c_str(), &v) || v == 0 || v > kMaxSide) return false;
+    *out = static_cast<uint32_t>(v);
+    return true;
+}
+
+void fail(const char* what, int code) { std::fprintf(stderr, "anqa_run: %s: %s\n", what, error_name(code)); }
+
+int frames_loop(const rt_plugin* rt, uint64_t limit, uint64_t* frames) {
+    while (limit == 0 || *frames < limit) {
+        // PHAL_ERR_STATE (headless, no gamepad support): no events to take, nothing to stop for.
+        if (anqa_host_pump() == 1) return kExitOk;  // the user quit
+        const int r = rt->run_frame();
+        if (r < 0) {
+            fail("run_frame", r);
+            return kExitPluginError;
+        }
+        if (r > RT_FRAME_EXIT) {
+            std::fprintf(stderr, "anqa_run: run_frame: unknown result %d\n", r);
+            return kExitPluginError;
+        }
+        ++*frames;
+        if (r == RT_FRAME_EXIT) return kExitOk;
+    }
+    return kExitOk;
+}
+
+}  // namespace
+
+const char* error_name(int code) {
+    switch (code) {
+    case PHAL_OK: return "PHAL_OK";
+    case PHAL_ERR_INVALID: return "PHAL_ERR_INVALID";
+    case PHAL_ERR_NOT_FOUND: return "PHAL_ERR_NOT_FOUND";
+    case PHAL_ERR_DENIED: return "PHAL_ERR_DENIED";
+    case PHAL_ERR_IO: return "PHAL_ERR_IO";
+    case PHAL_ERR_NO_MEMORY: return "PHAL_ERR_NO_MEMORY";
+    case PHAL_ERR_UNSUPPORTED: return "PHAL_ERR_UNSUPPORTED";
+    case PHAL_ERR_STATE: return "PHAL_ERR_STATE";
+    case PHAL_ERR_DEVICE_LOST: return "PHAL_ERR_DEVICE_LOST";
+    default: return "unknown error";
+    }
+}
+
+bool parse_args(int argc, char** argv, Options* out, std::string* error) {
+    *out = Options{};
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        // The next argument, unless it's missing or another option ("--module --headless").
+        const bool has_value = i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0;
+        if (arg == "--help" || arg == "-h") {
+            out->help = true;
+            return true;
+        } else if (arg == "--headless") {
+            out->headless = true;
+        } else if (arg == "--frames" || arg == "--size" || arg == "--module") {
+            if (!has_value) {
+                *error = arg + " needs a value";
+                return false;
+            }
+            const std::string value = argv[++i];
+            if (arg == "--frames") {
+                if (!parse_u64(value.c_str(), &out->frames) || out->frames == 0) {
+                    *error = "--frames: not a whole number >= 1: " + value;
+                    return false;
+                }
+            } else if (arg == "--size") {
+                const size_t x = value.find('x');
+                if (x == std::string::npos || !parse_side(value.substr(0, x), &out->width) ||
+                    !parse_side(value.substr(x + 1), &out->height)) {
+                    *error = "--size: not WxH with each 1 to 16384: " + value;
+                    return false;
+                }
+            } else {
+                if (value.empty()) {
+                    *error = "--module: empty path";
+                    return false;
+                }
+                out->module = value;
+            }
+        } else if (arg.size() > 1 && arg[0] == '-') {
+            *error = "unknown option " + arg;
+            return false;
+        } else if (!out->plugin.empty()) {
+            *error = "more than one plugin: " + arg;
+            return false;
+        } else {
+            out->plugin = arg;
+        }
+    }
+    if (out->plugin.empty()) {
+        *error = "no plugin given";
+        return false;
+    }
+    return true;
+}
+
+int run(const Options& o, uint64_t* frames_run) {
+    uint64_t frames = 0;
+    if (frames_run) *frames_run = 0;
+    anqa_plugin* plugin = nullptr;
+    int r = anqa_plugin_open(o.plugin.c_str(), &plugin, nullptr, 0);  // the loader logs why
+    if (r != PHAL_OK) {
+        fail("can't open the plugin", r);
+        return kExitPlugin;
+    }
+    const rt_plugin* rt = anqa_plugin_get(plugin);
+
+    // Headless means no sound too, unless the caller picked a driver.
+    if (o.headless) setenv("SDL_AUDIO_DRIVER", "dummy", 0);
+    r = o.headless ? anqa_host_video_start_headless() : anqa_host_video_start_window("Anqa", o.width, o.height);
+    if (r != PHAL_OK) {
+        fail("video", r);
+        anqa_plugin_close(plugin);
+        return kExitHost;
+    }
+    // A game runs without sound or pads; it just gets PHAL_ERR_STATE from them.
+    r = anqa_host_audio_start();
+    if (r != PHAL_OK) fail("audio (running without sound)", r);
+    r = anqa_host_input_start();
+    if (r != PHAL_OK) fail("input (running without pads)", r);
+
+    int code = kExitOk;
+    r = rt->init(anqa_host_api());
+    if (r != PHAL_OK) {
+        fail("init", r);
+        code = kExitPluginError;
+    } else {
+        // shortcut: no manifest file yet, only the platform; read the pack's manifest once packs exist.
+        rt_manifest manifest{};
+        manifest.size = sizeof manifest;
+        manifest.platform = rt->platform_id;
+        manifest.id = "";
+        manifest.title = "";
+        manifest.toml = "";
+        r = rt->load(&manifest, o.module.empty() ? nullptr : o.module.c_str());
+        if (r != PHAL_OK) {
+            fail("load", r);
+            code = kExitPluginError;
+        } else {
+            code = frames_loop(rt, o.frames, &frames);
+        }
+        rt->shutdown();  // after a good init, even if load failed: host is valid until then
+    }
+
+    anqa_host_input_stop();
+    anqa_host_audio_stop();
+    anqa_host_video_stop();
+    anqa_plugin_close(plugin);
+    if (frames_run) *frames_run = frames;
+    return code;
+}
+
+int main(int argc, char** argv) {
+    Options o;
+    std::string error;
+    if (!parse_args(argc, argv, &o, &error)) {
+        std::fprintf(stderr, "anqa_run: %s\n%s", error.c_str(), kUsage);
+        return kExitUsage;
+    }
+    if (o.help) {
+        std::fputs(kUsage, stdout);
+        return kExitOk;
+    }
+    uint64_t frames = 0;
+    const int code = run(o, &frames);
+    std::printf("anqa_run: %" PRIu64 " frames\n", frames);
+    return code;
+}
+
+}  // namespace anqa_run
