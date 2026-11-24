@@ -39,6 +39,8 @@ int main(int, char**) {
         SDL_Quit();
         return 1;
     }
+    // SDL's renderer starts with vsync off; without it this loop redraws as fast as it can.
+    if (!SDL_SetRenderVSync(renderer, 1)) log_sdl_error("app: SDL_SetRenderVSync");
     int w = 0;
     int h = 0;
     SDL_GetWindowSizeInPixels(window, &w, &h);
