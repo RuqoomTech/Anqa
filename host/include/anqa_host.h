@@ -95,7 +95,9 @@ typedef struct anqa_video_info {
     uint32_t window_height;
     uint64_t presents;       /* frames presented since video started */
 } anqa_video_info;
-/* The device in use. Returns PHAL_OK, PHAL_ERR_INVALID (NULL) or PHAL_ERR_STATE (not started). */
+/* The device in use, and the window's state after the last frame. Frame thread: the window
+ * fields change during video_end_frame. Returns PHAL_OK, PHAL_ERR_INVALID (NULL) or
+ * PHAL_ERR_STATE (not started). */
 int anqa_host_video_info(anqa_video_info* out);
 
 /* Copies the last frame video_end_frame finished: RGBA8 rows, top to bottom, no padding, so
