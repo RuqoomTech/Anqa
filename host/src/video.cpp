@@ -553,10 +553,18 @@ int start_video(const char* title, uint32_t width, uint32_t height) {
         return r;
     }
     g_video = v;
+    anqa::pump_reset();  // a new run: an earlier quit request is over
     return PHAL_OK;
 }
 
 }  // namespace
+
+namespace anqa {
+bool video_windowed() { return g_video && g_video->window; }
+void video_event(const SDL_Event& e) {
+    if (video_windowed()) window_event(*g_video, e);
+}
+}  // namespace anqa
 
 extern "C" int anqa_host_video_start_headless(void) { return start_video(nullptr, 0, 0); }
 
@@ -565,10 +573,6 @@ extern "C" int anqa_host_video_start_window(const char* title, uint32_t width, u
     return start_video(title, width, height);
 }
 
-extern "C" int anqa_host_video_pump(void) {
-    if (!g_video || !g_video->window) return PHAL_ERR_STATE;
-    return anqa::window_pump(*g_video);
-}
 
 extern "C" void anqa_host_video_stop(void) {
     if (!g_video) return;

@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
 
     CHECK_EQ(anqa_host_video_start_window(nullptr, 640, 480), PHAL_ERR_INVALID);
     CHECK_EQ(anqa_host_video_start_window("Anqa", 0, 480), PHAL_ERR_INVALID);
-    CHECK_EQ(anqa_host_video_pump(), PHAL_ERR_STATE);  // not started
+    CHECK_EQ(anqa_host_pump(), PHAL_ERR_STATE);  // not started
     const int started = anqa_host_video_start_window("Anqa window test", 640, 480);
     if (started == PHAL_ERR_UNSUPPORTED && !require) {
         std::printf("skipped: no SDL video, Vulkan loader or device that can present\n");
@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
     CHECK_EQ(api->video_configure(kWidth, kHeight), PHAL_OK);
 
     // Frames present, and the frame itself is what the headless test sees.
-    CHECK_EQ(anqa_host_video_pump(), 0);
+    CHECK_EQ(anqa_host_pump(), 0);
     CHECK(render(r));
     std::vector<unsigned char> pixels(std::size_t{kWidth} * kHeight * 4);
     CHECK_EQ(anqa_host_video_read_frame(pixels.data(), pixels.size()), PHAL_OK);
@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
     for (const auto& size : sizes) {
         CHECK(SDL_SetWindowSize(window, size[0], size[1]));
         SDL_SyncWindow(window);
-        CHECK_EQ(anqa_host_video_pump(), 0);
+        CHECK_EQ(anqa_host_pump(), 0);
         const uint64_t before = info_now().presents;
         CHECK(render(r));
         CHECK(render(r));
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
         CHECK(SDL_HideWindow(window));
         SDL_SyncWindow(window);
     }
-    CHECK_EQ(anqa_host_video_pump(), 0);
+    CHECK_EQ(anqa_host_pump(), 0);
     const uint64_t before = info_now().presents;
     CHECK(render(r));
     CHECK(render(r));
@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
     CHECK_EQ(info.window_width, 0u);
     CHECK(minimised ? SDL_RestoreWindow(window) : SDL_ShowWindow(window));
     SDL_SyncWindow(window);
-    CHECK_EQ(anqa_host_video_pump(), 0);
+    CHECK_EQ(anqa_host_pump(), 0);
     CHECK(render(r));
     info = info_now();
     CHECK_EQ(info.presents, before + 1);
@@ -157,19 +157,19 @@ int main(int argc, char** argv) {
 
     // --visible: about five seconds at 60 Hz, a new size every second; closing ends it early.
     for (int i = 0; visible && i < 300; ++i) {
-        if (anqa_host_video_pump() == 1) break;
+        if (anqa_host_pump() == 1) break;
         if (i % 60 == 0) SDL_SetWindowSize(window, 480 + (i / 60) * 80, 360 + (i / 60) * 40);
         CHECK(render(r));
     }
 
     // Closing the window: pump says so from then on.
-    CHECK_EQ(anqa_host_video_pump(), 0);
+    CHECK_EQ(anqa_host_pump(), 0);
     SDL_Event close{};
     close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
     close.window.windowID = SDL_GetWindowID(window);
     CHECK(SDL_PushEvent(&close));
-    CHECK_EQ(anqa_host_video_pump(), 1);
-    CHECK_EQ(anqa_host_video_pump(), 1);
+    CHECK_EQ(anqa_host_pump(), 1);
+    CHECK_EQ(anqa_host_pump(), 1);
 
     r.vk.DestroyCommandPool(r.dev, pool, nullptr);
     r.vk.DestroyRenderPass(r.dev, r.rp, nullptr);

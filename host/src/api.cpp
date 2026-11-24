@@ -1,21 +1,10 @@
-// The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: input #37.
-// Done: time and logging (time_log.cpp), files (files.cpp), threads (threads.cpp), fibers
-// (fiber.cpp; x86-64 and AArch64), video (video.cpp, video_window.cpp), audio (audio.cpp).
+// The phal_api table: time and logging (time_log.cpp), files (files.cpp), threads
+// (threads.cpp), fibers (fiber.cpp; x86-64 and AArch64), video (video.cpp, video_window.cpp),
+// audio (audio.cpp), input (input.cpp).
 #include "anqa_host.h"
 #include "host_internal.h"
 
 namespace {
-
-constexpr int kUnsupported = PHAL_ERR_UNSUPPORTED;
-
-template <class T>
-int unsupported_sized(T* out) {
-    anqa::clear_sized(out);
-    return kUnsupported;
-}
-
-int input_pad_placeholder(uint32_t, phal_pad* out) { return unsupported_sized(out); }
 
 // Designated initializers must follow the struct order, so a misplaced entry fails to compile.
 constexpr phal_api kApi = {
@@ -50,7 +39,7 @@ constexpr phal_api kApi = {
     .audio_queue = anqa::audio_queue,
     .audio_queued_frames = anqa::audio_queued_frames,
     .audio_close = anqa::audio_close,
-    .input_pad = input_pad_placeholder,
+    .input_pad = anqa::input_pad,
 };
 
 }  // namespace

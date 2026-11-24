@@ -353,23 +353,17 @@ int window_present(Video& v, uint32_t image) {
     return vk_result(vr, "vkQueuePresentKHR");
 }
 
-int window_pump(Video& v) {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-        switch (e.type) {
-        case SDL_EVENT_QUIT:
-        case SDL_EVENT_WINDOW_CLOSE_REQUESTED: v.close_requested = true; break;
-        case SDL_EVENT_WINDOW_RESIZED:
-        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        case SDL_EVENT_WINDOW_MINIMIZED:
-        case SDL_EVENT_WINDOW_RESTORED:
-        case SDL_EVENT_WINDOW_HIDDEN:
-        case SDL_EVENT_WINDOW_SHOWN:
-        case SDL_EVENT_WINDOW_MAXIMIZED: v.recreate = true; break;
-        default: break;
-        }
+void window_event(Video& v, const SDL_Event& e) {
+    switch (e.type) {
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_HIDDEN:
+    case SDL_EVENT_WINDOW_SHOWN:
+    case SDL_EVENT_WINDOW_MAXIMIZED: v.recreate = true; break;
+    default: break;
     }
-    return v.close_requested ? 1 : 0;
 }
 
 void window_destroy_device_objects(Video& v) {

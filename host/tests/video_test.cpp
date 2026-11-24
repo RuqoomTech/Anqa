@@ -39,7 +39,7 @@ int main() {
     CHECK_EQ(anqa_host_video_info(&info), PHAL_OK);
     print_driver(info);
     const bool lavapipe = is_lavapipe(info);
-    CHECK_EQ(anqa_host_video_pump(), PHAL_ERR_STATE);  // no window
+    CHECK_EQ(anqa_host_pump(), PHAL_ERR_STATE);  // no window, no input
     CHECK_EQ(info.window_width, 0u);
     if (require) {
         CHECK(lavapipe);

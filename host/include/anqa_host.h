@@ -54,6 +54,28 @@ int anqa_host_audio_start(void);
  * rt_plugin.shutdown. Does nothing if audio isn't started. */
 void anqa_host_audio_stop(void);
 
+/* ---- Input ----
+ * Starts SDL's gamepad support, from the main thread as SDL requires, before the plugin runs.
+ * Pads: slot 0 is the keyboard, always connected (keys by position: arrows = D-pad, Z X A S =
+ * south east west north, Q W = left and right shoulder, Enter = start, Backspace = select;
+ * keys only arrive through a video window, so headless it never presses anything).
+ * Each gamepad takes the lowest free slot from 1 and keeps it until it disconnects. Until
+ * input starts, phal input_pad refuses with PHAL_ERR_STATE. Returns PHAL_OK, PHAL_ERR_STATE
+ * (already started) or PHAL_ERR_UNSUPPORTED. */
+int anqa_host_input_start(void);
+/* Closes every gamepad and stops SDL's gamepad support. Main thread, after rt_plugin.shutdown.
+ * Does nothing if input isn't started. */
+void anqa_host_input_stop(void);
+
+/* ---- Events ----
+ * Handles every pending SDL event between frames, on the main thread (the frame thread): the
+ * window's (resize, minimise) and input (keys, gamepad buttons and sticks, gamepads connecting
+ * and disconnecting), then takes the input snapshot that input_pad returns until the next
+ * call. Call it before each rt_plugin.run_frame. Returns 1 once the user has asked to quit
+ * (closed the window, or the system's quit), from then on until video or input starts again;
+ * else 0. PHAL_ERR_STATE if neither a video window nor input is started. */
+int anqa_host_pump(void);
+
 /* ---- Video ----
  * Until video starts, the phal video calls refuse with PHAL_ERR_STATE and video_vulkan
  * returns NULL. Start and stop only while no plugin is running (before rt_plugin.init, after
@@ -72,13 +94,10 @@ int anqa_host_video_start_headless(void);
  * swapchain at the next frame; while minimised, frames render but aren't shown. A swapchain
  * or present error is logged and likewise only leaves that frame unshown (the swapchain is
  * rebuilt at the next frame): video_end_frame reports only device loss from the window. Call it,
- * video_pump and stop from the thread that runs frames, which must be the main thread for
+ * anqa_host_pump and stop from the thread that runs frames, which must be the main thread for
  * SDL. Returns as start_headless, plus PHAL_ERR_INVALID (NULL title or a 0 size) and
  * PHAL_ERR_UNSUPPORTED when SDL can't open a Vulkan window (no display). */
 int anqa_host_video_start_window(const char* title, uint32_t width, uint32_t height);
-/* Handles the window's pending events (resize, minimise, close) between frames. Returns 1
- * once the user has asked to close the window, else 0; PHAL_ERR_STATE without a window. */
-int anqa_host_video_pump(void);
 /* Waits for the GPU and destroys every video object, and the window. Does nothing if video
  * isn't started. */
 void anqa_host_video_stop(void);

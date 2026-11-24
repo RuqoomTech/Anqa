@@ -3,8 +3,8 @@
 # libvulkan-dev on Linux (ADR 0008).
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
-add_library(anqa_host STATIC src/api.cpp src/audio.cpp src/fiber.cpp src/files.cpp src/plugin_loader.cpp
-  src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp src/video_window.cpp)
+add_library(anqa_host STATIC src/api.cpp src/audio.cpp src/fiber.cpp src/files.cpp src/input.cpp
+  src/plugin_loader.cpp src/pump.cpp src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp src/video_window.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
@@ -17,7 +17,7 @@ target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 find_package(Threads REQUIRED)
 target_link_libraries(anqa_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})  # root lock; dlopen
-target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window and audio (ADR 0007)
+target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window, audio and input (ADR 0007)
 if(ANDROID)
   target_link_libraries(anqa_host PRIVATE log)  # liblog from the NDK sysroot, for logcat
 endif()
@@ -111,6 +111,12 @@ target_link_libraries(host_audio_test PRIVATE anqa_host)
 target_compile_options(host_audio_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_audio_test COMMAND host_audio_test)
 set_tests_properties(host_audio_test PROPERTIES TIMEOUT 60 ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
+# phal input with synthetic SDL events and SDL's virtual gamepads (no hardware, no display).
+add_executable(host_input_test tests/input_test.cpp)
+target_link_libraries(host_input_test PRIVATE anqa_host SDL3::SDL3)  # plays the user with SDL
+target_compile_options(host_input_test PRIVATE ${ANQA_WARNINGS})
+add_test(NAME host_input_test COMMAND host_input_test)
+set_tests_properties(host_input_test PROPERTIES TIMEOUT 60)
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)

@@ -4,6 +4,8 @@
 
 #include "phal.h"
 
+union SDL_Event;
+
 #include <sched.h>
 
 #include <algorithm>
@@ -80,5 +82,14 @@ int audio_open(uint32_t sample_rate, uint32_t channels);
 int audio_queue(const float* samples, uint32_t frames);
 uint32_t audio_queued_frames();
 void audio_close();
+
+int input_pad(uint32_t index, phal_pad* out);
+bool input_started();
+void input_event(const SDL_Event& e);  // from anqa_host_pump
+void input_snapshot();                 // what input_pad reads until the next pump
+
+bool video_windowed();                 // a window is open
+void video_event(const SDL_Event& e);  // from anqa_host_pump
+void pump_reset();                     // a new run: forget an earlier quit request
 
 }  // namespace anqa
