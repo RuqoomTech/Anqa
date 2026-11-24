@@ -20,5 +20,9 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+# pkg-config ignores the find root path: without this, SDL finds the build machine's x86-64
+# Wayland and PipeWire packages and links them into arm64 binaries.
+set(ENV{PKG_CONFIG_LIBDIR} /usr/lib/aarch64-linux-gnu/pkgconfig:${ANQA_AARCH64_SYSROOT}/lib/pkgconfig)
+set(ENV{PKG_CONFIG_PATH} "")  # searched before LIBDIR, so a user's x86-64 paths would leak back in
 
 set(CMAKE_CROSSCOMPILING_EMULATOR qemu-aarch64 -L ${ANQA_AARCH64_SYSROOT})

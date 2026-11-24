@@ -4,7 +4,7 @@
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
 add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/plugin_loader.cpp
-  src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp)
+  src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp src/video_window.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
@@ -17,6 +17,7 @@ target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 find_package(Threads REQUIRED)
 target_link_libraries(anqa_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})  # root lock; dlopen
+target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window (ADR 0007)
 if(ANDROID)
   target_link_libraries(anqa_host PRIVATE log)  # liblog from the NDK sysroot, for logcat
 endif()
@@ -82,21 +83,25 @@ target_compile_options(host_plugin_loader_test PRIVATE ${ANQA_WARNINGS})
 add_dependencies(host_plugin_loader_test loader_plugin_good loader_plugin_wrong_abi
   loader_plugin_no_symbol loader_plugin_null loader_plugin_unresolved)
 add_test(NAME host_plugin_loader_test COMMAND host_plugin_loader_test)
-# SDL3 builds and links (ADR 0007); anqa_host itself uses it from #35 on.
+# SDL3 builds and links (ADR 0007); anqa_host uses it for the window.
 add_executable(host_sdl_test tests/sdl_test.cpp)
 target_link_libraries(host_sdl_test PRIVATE SDL3::SDL3)
 target_compile_options(host_sdl_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_sdl_test COMMAND host_sdl_test)
 # Headless Vulkan and the first golden frame (ADR 0008). The loader picks lavapipe, the
 # only driver golden hashes are recorded on; with no Vulkan at all the test skips (77).
+# The window test runs on SDL's offscreen driver, which needs no display.
 add_executable(host_video_test tests/video_test.cpp)
-target_link_libraries(host_video_test PRIVATE anqa_host)
-target_compile_options(host_video_test PRIVATE ${ANQA_WARNINGS})
-target_compile_definitions(host_video_test PRIVATE
-  ANQA_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tools/golden")
-add_test(NAME host_video_test COMMAND host_video_test)
-set_tests_properties(host_video_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
-  ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
+add_executable(host_window_test tests/window_test.cpp)
+target_link_libraries(host_window_test PRIVATE SDL3::SDL3)  # moves the window as a user would
+foreach(test host_video_test host_window_test)
+  target_link_libraries(${test} PRIVATE anqa_host)
+  target_compile_options(${test} PRIVATE ${ANQA_WARNINGS})
+  target_compile_definitions(${test} PRIVATE ANQA_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tools/golden")
+  add_test(NAME ${test} COMMAND ${test})
+  set_tests_properties(${test} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+    ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_VIDEO_DRIVER=offscreen")
+endforeach()
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)

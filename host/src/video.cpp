@@ -1,9 +1,10 @@
 // Video (ADR 0003, ADR 0008): the Vulkan instance and device, and the frame image plugins
-// render into. Headless for now: each finished frame is copied back to memory (#34); the
-// window and swapchain come with #35. The loader is opened at run time, so nothing links
-// libvulkan at build time (the aarch64 cross build has none).
+// render into. Each finished frame is copied back to memory (#34); with a window it is also
+// blitted to the swapchain and presented (video_window.cpp, #35). The loader is opened at
+// run time, so nothing links libvulkan at build time (the aarch64 cross build has none).
 #include "anqa_host.h"
 #include "host_internal.h"
+#include "video_internal.h"
 
 #include <dlfcn.h>
 
@@ -16,68 +17,7 @@
 #include <string>
 #include <vector>
 
-#define ANQA_VK_INSTANCE_FNS(X)                                                          \
-    X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) \
-    X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties)  \
-    X(vkCreateDevice) X(vkGetDeviceProcAddr)
-#define ANQA_VK_DEVICE_FNS(X)                                                                    \
-    X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit)                  \
-    X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory)      \
-    X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateBuffer) X(vkDestroyBuffer)              \
-    X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkAllocateMemory) X(vkFreeMemory)   \
-    X(vkMapMemory) X(vkUnmapMemory) X(vkInvalidateMappedMemoryRanges) X(vkCreateCommandPool)     \
-    X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer)                  \
-    X(vkEndCommandBuffer) X(vkCmdCopyImageToBuffer) X(vkCmdPipelineBarrier) X(vkCreateFence)     \
-    X(vkDestroyFence) X(vkWaitForFences) X(vkResetFences)
-
-namespace {
-
-#ifdef __ANDROID__
-constexpr const char* kLoader = "libvulkan.so";
-#else
-constexpr const char* kLoader = "libvulkan.so.1";
-#endif
-constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
-
-struct Video {
-    void* lib = nullptr;
-    PFN_vkGetInstanceProcAddr gipa = nullptr;
-#define ANQA_VK_MEMBER(name) PFN_##name name = nullptr;
-    ANQA_VK_INSTANCE_FNS(ANQA_VK_MEMBER)
-    ANQA_VK_DEVICE_FNS(ANQA_VK_MEMBER)
-#undef ANQA_VK_MEMBER
-    PFN_vkDestroyDebugUtilsMessengerEXT destroy_messenger = nullptr;
-    VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
-    bool validation = false;
-
-    phal_vulkan vk{};  // what plugins see
-    VkPhysicalDeviceProperties props{};
-    VkPhysicalDeviceMemoryProperties memory{};
-    VkQueue queue = VK_NULL_HANDLE;
-    std::mutex queue_lock;  // Vulkan requires queue submissions to be serialised
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandBuffer copy = VK_NULL_HANDLE;  // frame image to readback, recorded per configure
-    VkFence fence = VK_NULL_HANDLE;
-    std::vector<VkCommandBuffer> submit;  // reused by end_frame
-
-    // The frame image and its readback buffer, from video_configure on.
-    uint32_t width = 0;
-    uint32_t height = 0;
-    VkImage image = VK_NULL_HANDLE;
-    VkDeviceMemory image_memory = VK_NULL_HANDLE;
-    VkImageView view = VK_NULL_HANDLE;
-    VkBuffer readback = VK_NULL_HANDLE;
-    VkDeviceMemory readback_memory = VK_NULL_HANDLE;
-    const unsigned char* pixels = nullptr;  // mapped readback
-    bool coherent = true;
-    bool in_frame = false;
-    bool have_frame = false;  // a frame ended since the last configure
-    uint64_t index = 0;
-};
-
-Video* g_video = nullptr;
-// Since the process started, so errors reported while video stops still count at the next start.
-std::atomic<uint64_t> g_validation_errors{0};
+namespace anqa {
 
 void log_line(int32_t level, const char* fmt, ...) {
     char line[1024];
@@ -85,7 +25,7 @@ void log_line(int32_t level, const char* fmt, ...) {
     va_start(args, fmt);
     std::vsnprintf(line, sizeof line, fmt, args);
     va_end(args);
-    anqa::log(level, line);
+    log(level, line);
 }
 
 int vk_result(VkResult r, const char* what) {
@@ -103,6 +43,25 @@ int vk_result(VkResult r, const char* what) {
     default: return PHAL_ERR_INVALID;
     }
 }
+
+}  // namespace anqa
+
+namespace {
+
+using anqa::log_line;
+using anqa::Video;
+using anqa::vk_result;
+
+#ifdef __ANDROID__
+constexpr const char* kLoader = "libvulkan.so";
+#else
+constexpr const char* kLoader = "libvulkan.so.1";
+#endif
+constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+
+Video* g_video = nullptr;
+// Since the process started, so errors reported while video stops still count at the next start.
+std::atomic<uint64_t> g_validation_errors{0};
 
 VKAPI_ATTR VkBool32 VKAPI_CALL on_validation(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                              VkDebugUtilsMessageTypeFlagsEXT type,
@@ -263,23 +222,35 @@ int create_frame(Video& v, uint32_t width, uint32_t height) {
     return PHAL_OK;
 }
 
-// Tears down whatever start_headless got to, in reverse order. Start can stop half-way
-// through loading functions, so every call checks its pointer.
+// Tears down whatever start got to, in reverse order. Start can stop half-way through
+// loading functions, so every call checks its pointer.
 void destroy(Video* v) {
     if (v->vk.device) {
-        if (v->vkDeviceWaitIdle) v->vkDeviceWaitIdle(v->vk.device);
+        if (v->vkDeviceWaitIdle) {
+            std::lock_guard<std::mutex> lock(v->queue_lock);  // see release_swapchain
+            v->vkDeviceWaitIdle(v->vk.device);
+        }
+        anqa::window_destroy_device_objects(*v);
         destroy_frame(*v);  // frame objects exist only once every function loaded
         if (v->fence) v->vkDestroyFence(v->vk.device, v->fence, nullptr);
         if (v->pool) v->vkDestroyCommandPool(v->vk.device, v->pool, nullptr);
         if (v->vkDestroyDevice) v->vkDestroyDevice(v->vk.device, nullptr);
     }
     if (v->messenger) v->destroy_messenger(v->vk.instance, v->messenger, nullptr);
+    anqa::window_destroy_surface(*v);
     if (v->vk.instance && v->vkDestroyInstance) v->vkDestroyInstance(v->vk.instance, nullptr);
+    anqa::window_close(*v);
     if (v->lib) dlclose(v->lib);
     delete v;
 }
 
-int start(Video& v) {
+// title is non-NULL for a window (#35), NULL for headless.
+int start(Video& v, const char* title, uint32_t width, uint32_t height) {
+    std::vector<const char*> extensions;
+    if (title) {
+        const int r = anqa::window_open(v, title, width, height, extensions);
+        if (r != PHAL_OK) return r;
+    }
     v.lib = dlopen(kLoader, RTLD_NOW | RTLD_LOCAL);
     if (!v.lib) {
         log_line(PHAL_LOG_WARN, "video: no Vulkan loader: %s", dlerror());
@@ -327,15 +298,15 @@ int start(Video& v) {
     app.pApplicationName = "Anqa";
     app.pEngineName = "Anqa";
     app.apiVersion = VK_API_VERSION_1_1;  // ADR 0003
-    const char* extension = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    if (debug_utils) extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     VkInstanceCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ici.pNext = debug_utils ? &mci : nullptr;  // also reports during create and destroy
     ici.pApplicationInfo = &app;
     ici.enabledLayerCount = layer ? 1 : 0;
     ici.ppEnabledLayerNames = &layer;
-    ici.enabledExtensionCount = debug_utils ? 1 : 0;
-    ici.ppEnabledExtensionNames = &extension;
+    ici.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    ici.ppEnabledExtensionNames = extensions.data();
     auto create_instance = reinterpret_cast<PFN_vkCreateInstance>(v.gipa(nullptr, "vkCreateInstance"));
     if (!create_instance) return PHAL_ERR_UNSUPPORTED;
     int r = vk_result(create_instance(&ici, nullptr, &v.vk.instance), "vkCreateInstance");
@@ -360,8 +331,13 @@ int start(Video& v) {
     // "On" only when errors are counted, so a test can't pass validation it never saw.
     v.validation = v.messenger != VK_NULL_HANDLE;
     if (layer && !v.validation) log_line(PHAL_LOG_WARN, "video: validation layer without debug_utils; errors not counted");
+    if (title) {
+        r = anqa::window_surface(v);
+        if (r != PHAL_OK) return r;
+    }
 
-    // The first Vulkan 1.1 device with a graphics queue (graphics queues also do transfers).
+    // The first Vulkan 1.1 device with a graphics queue (graphics queues also do transfers)
+    // that, with a window, can also present to it.
     uint32_t count = 0;
     r = vk_result(v.vkEnumeratePhysicalDevices(v.vk.instance, &count, nullptr), "vkEnumeratePhysicalDevices");
     if (r != PHAL_OK) return r;
@@ -377,7 +353,8 @@ int start(Video& v) {
         std::vector<VkQueueFamilyProperties> list(families);
         v.vkGetPhysicalDeviceQueueFamilyProperties(d, &families, list.data());
         for (uint32_t i = 0; i < families; ++i) {
-            if (list[i].queueCount && (list[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+            if (list[i].queueCount && (list[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+                (!title || anqa::window_can_present(v, d, i))) {
                 v.vk.physical_device = d;
                 v.vk.queue_family = i;
                 v.props = props;
@@ -387,7 +364,8 @@ int start(Video& v) {
         if (v.vk.physical_device) break;
     }
     if (!v.vk.physical_device) {
-        log_line(PHAL_LOG_WARN, "video: no Vulkan 1.1 device with a graphics queue");
+        log_line(PHAL_LOG_WARN, "video: no Vulkan 1.1 device with a graphics queue%s",
+                 title ? " that can present to the window" : "");
         return PHAL_ERR_UNSUPPORTED;
     }
     v.vkGetPhysicalDeviceMemoryProperties(v.vk.physical_device, &v.memory);
@@ -402,6 +380,9 @@ int start(Video& v) {
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
+    const char* swapchain_ext = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    dci.enabledExtensionCount = title ? 1 : 0;
+    dci.ppEnabledExtensionNames = &swapchain_ext;
     r = vk_result(v.vkCreateDevice(v.vk.physical_device, &dci, nullptr, &v.vk.device), "vkCreateDevice");
     if (r != PHAL_OK) return r;
 #define ANQA_VK_LOAD_DEVICE(name) \
@@ -428,6 +409,10 @@ int start(Video& v) {
     fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     r = vk_result(v.vkCreateFence(v.vk.device, &fci, nullptr, &v.fence), "vkCreateFence");
     if (r != PHAL_OK) return r;
+    if (title) {
+        r = anqa::window_device(v);
+        if (r != PHAL_OK) return r;
+    }
 
     v.vk.size = sizeof v.vk;
     v.vk.api_version = VK_API_VERSION_1_1;
@@ -477,24 +462,52 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
     if (!cmds || count == 0) return PHAL_ERR_INVALID;
     Video& v = *g_video;
     try {
+        v.submit.reserve(std::size_t{count} + 1);  // + copy, so the push_back doesn't allocate
         v.submit.assign(cmds, cmds + count);
         v.submit.push_back(v.copy);
     } catch (const std::bad_alloc&) {
         return PHAL_ERR_NO_MEMORY;  // still in the frame: the plugin may retry
     }
-    VkSubmitInfo si{};
-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = static_cast<uint32_t>(v.submit.size());
-    si.pCommandBuffers = v.submit.data();
+    // With a window, the frame is also blitted to a swapchain image and presented. A window
+    // problem (logged) only means this frame isn't shown: it still renders. Device loss is
+    // reported after the submission, as for presents.
+    uint32_t image = 0;
+    bool present = false;
+    bool wait = false;
+    const int acquire = window_acquire(v, &image, &present, &wait);  // PHAL_OK without a window
+    // The frame and its copy first; then the blit, the only work that waits for the image.
+    const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo si[2]{};
+    si[0].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si[0].commandBufferCount = static_cast<uint32_t>(v.submit.size());
+    si[0].pCommandBuffers = v.submit.data();
+    si[1].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    if (wait) {
+        si[1].waitSemaphoreCount = 1;
+        si[1].pWaitSemaphores = &v.acquired;
+        si[1].pWaitDstStageMask = &wait_stage;
+    }
+    if (present) {
+        si[1].commandBufferCount = 1;
+        si[1].pCommandBuffers = &v.blit;
+        si[1].signalSemaphoreCount = 1;
+        si[1].pSignalSemaphores = &v.rendered[image];
+    }
     VkResult vr;
     {
         std::lock_guard<std::mutex> lock(v.queue_lock);
-        vr = v.vkQueueSubmit(v.queue, 1, &si, v.fence);
+        vr = v.vkQueueSubmit(v.queue, wait ? 2 : 1, si, v.fence);
     }
     v.in_frame = false;
     int r = vk_result(vr, "vkQueueSubmit");
     if (r != PHAL_OK) return r;
-    // Headless: wait for the frame and its copy. With a swapchain (#35) this becomes the present.
+    if (acquire == PHAL_ERR_DEVICE_LOST) return acquire;
+    if (present) {
+        r = window_present(v, image);
+        if (r == PHAL_ERR_DEVICE_LOST) return r;
+    }
+    // Wait for the frame, its copy and blit; FIFO presents pace the loop. Frame pacing that
+    // lets the CPU run ahead comes with the frame stats work (#43).
     // If the wait or reset fails the fence can't be reused, so no later frame could be
     // submitted: report the device as lost, and the runtime shuts down (phal.h).
     if (vk_result(v.vkWaitForFences(v.vk.device, 1, &v.fence, VK_TRUE, UINT64_MAX), "vkWaitForFences") != PHAL_OK ||
@@ -523,13 +536,15 @@ int video_queue_submit(const VkSubmitInfo* submits, uint32_t count, VkFence fenc
 
 }  // namespace anqa
 
-extern "C" int anqa_host_video_start_headless(void) {
+namespace {
+
+int start_video(const char* title, uint32_t width, uint32_t height) {
     if (g_video) return PHAL_ERR_STATE;
     Video* v = new (std::nothrow) Video;
     if (!v) return PHAL_ERR_NO_MEMORY;
     int r;
     try {
-        r = start(*v);
+        r = start(*v, title, width, height);
     } catch (const std::bad_alloc&) {  // the device and layer lists; never through the C API
         r = PHAL_ERR_NO_MEMORY;
     }
@@ -539,6 +554,20 @@ extern "C" int anqa_host_video_start_headless(void) {
     }
     g_video = v;
     return PHAL_OK;
+}
+
+}  // namespace
+
+extern "C" int anqa_host_video_start_headless(void) { return start_video(nullptr, 0, 0); }
+
+extern "C" int anqa_host_video_start_window(const char* title, uint32_t width, uint32_t height) {
+    if (!title || width == 0 || height == 0) return PHAL_ERR_INVALID;
+    return start_video(title, width, height);
+}
+
+extern "C" int anqa_host_video_pump(void) {
+    if (!g_video || !g_video->window) return PHAL_ERR_STATE;
+    return anqa::window_pump(*g_video);
 }
 
 extern "C" void anqa_host_video_stop(void) {
@@ -559,6 +588,11 @@ extern "C" int anqa_host_video_info(anqa_video_info* out) {
     out->api_version = v.props.apiVersion;
     out->validation = v.validation ? 1 : 0;
     out->validation_errors = g_validation_errors.load();
+    if (v.swapchain) {
+        out->window_width = v.extent.width;
+        out->window_height = v.extent.height;
+    }
+    out->presents = v.presents;
     return PHAL_OK;
 }
 
