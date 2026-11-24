@@ -1,7 +1,7 @@
 // The phal_api table. Each group starts as a placeholder and is replaced by the task that
-// builds it: audio #36, input #37.
+// builds it: input #37.
 // Done: time and logging (time_log.cpp), files (files.cpp), threads (threads.cpp), fibers
-// (fiber.cpp; x86-64 and AArch64), video (video.cpp; headless).
+// (fiber.cpp; x86-64 and AArch64), video (video.cpp, video_window.cpp), audio (audio.cpp).
 #include "anqa_host.h"
 #include "host_internal.h"
 
@@ -14,11 +14,6 @@ int unsupported_sized(T* out) {
     anqa::clear_sized(out);
     return kUnsupported;
 }
-
-int audio_open_placeholder(uint32_t, uint32_t) { return kUnsupported; }
-int audio_queue_placeholder(const float*, uint32_t) { return kUnsupported; }
-uint32_t audio_queued_frames_placeholder() { return 0; }
-void audio_close_placeholder() {}
 
 int input_pad_placeholder(uint32_t, phal_pad* out) { return unsupported_sized(out); }
 
@@ -51,10 +46,10 @@ constexpr phal_api kApi = {
     .video_begin_frame = anqa::video_begin_frame,
     .video_end_frame = anqa::video_end_frame,
     .video_queue_submit = anqa::video_queue_submit,
-    .audio_open = audio_open_placeholder,
-    .audio_queue = audio_queue_placeholder,
-    .audio_queued_frames = audio_queued_frames_placeholder,
-    .audio_close = audio_close_placeholder,
+    .audio_open = anqa::audio_open,
+    .audio_queue = anqa::audio_queue,
+    .audio_queued_frames = anqa::audio_queued_frames,
+    .audio_close = anqa::audio_close,
     .input_pad = input_pad_placeholder,
 };
 

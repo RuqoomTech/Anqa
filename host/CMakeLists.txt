@@ -3,7 +3,7 @@
 # libvulkan-dev on Linux (ADR 0008).
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
-add_library(anqa_host STATIC src/api.cpp src/fiber.cpp src/files.cpp src/plugin_loader.cpp
+add_library(anqa_host STATIC src/api.cpp src/audio.cpp src/fiber.cpp src/files.cpp src/plugin_loader.cpp
   src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp src/video_window.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
@@ -17,7 +17,7 @@ target_include_directories(anqa_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 find_package(Threads REQUIRED)
 target_link_libraries(anqa_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})  # root lock; dlopen
-target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window (ADR 0007)
+target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window and audio (ADR 0007)
 if(ANDROID)
   target_link_libraries(anqa_host PRIVATE log)  # liblog from the NDK sysroot, for logcat
 endif()
@@ -102,6 +102,15 @@ foreach(test host_video_test host_window_test)
   set_tests_properties(${test} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
     ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_VIDEO_DRIVER=offscreen")
 endforeach()
+# The tone generator, and phal audio on SDL's dummy driver (plays in real time, no sound card).
+add_executable(host_tone_test tests/tone_test.cpp)
+target_compile_options(host_tone_test PRIVATE ${ANQA_WARNINGS})
+add_test(NAME host_tone_test COMMAND host_tone_test)
+add_executable(host_audio_test tests/audio_test.cpp)
+target_link_libraries(host_audio_test PRIVATE anqa_host)
+target_compile_options(host_audio_test PRIVATE ${ANQA_WARNINGS})
+add_test(NAME host_audio_test COMMAND host_audio_test)
+set_tests_properties(host_audio_test PROPERTIES TIMEOUT 60 ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 # Proves a failing check makes the test exit non-zero.
 add_test(NAME host_check_test_fails COMMAND host_check_test --fail)
 set_tests_properties(host_check_test_fails PROPERTIES WILL_FAIL TRUE)
