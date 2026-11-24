@@ -469,11 +469,12 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
         return PHAL_ERR_NO_MEMORY;  // still in the frame: the plugin may retry
     }
     // With a window, the frame is also blitted to a swapchain image and presented. A window
-    // problem (logged) only means this frame isn't shown: it still renders.
+    // problem (logged) only means this frame isn't shown: it still renders. Device loss is
+    // reported after the submission, as for presents.
     uint32_t image = 0;
     bool present = false;
     bool wait = false;
-    if (v.window) (void)window_acquire(v, &image, &present, &wait);
+    const int acquire = window_acquire(v, &image, &present, &wait);  // PHAL_OK without a window
     // The frame and its copy first; then the blit, the only work that waits for the image.
     const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo si[2]{};
@@ -500,6 +501,7 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
     v.in_frame = false;
     int r = vk_result(vr, "vkQueueSubmit");
     if (r != PHAL_OK) return r;
+    if (acquire == PHAL_ERR_DEVICE_LOST) return acquire;
     if (present) {
         r = window_present(v, image);
         if (r == PHAL_ERR_DEVICE_LOST) return r;

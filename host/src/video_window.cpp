@@ -266,7 +266,10 @@ int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
     if (!v.window) return PHAL_OK;
     if (v.recreate || !v.swapchain) {
         const int r = create_swapchain(v);
-        if (r != PHAL_OK) return r;
+        if (r != PHAL_OK) {
+            v.recreate = true;  // try again next frame, not only after the next resize
+            return r;
+        }
     }
     if (!v.swapchain) return PHAL_OK;  // minimised or hidden: the frame renders but isn't shown
     // One acquire semaphore is enough: end_frame waits for each frame's submission, which
@@ -279,6 +282,7 @@ int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
     if (vr == VK_SUBOPTIMAL_KHR) {
         v.recreate = true;  // still presentable; replaced after this frame
     } else if (vr != VK_SUCCESS) {
+        v.recreate = true;  // e.g. a lost surface, as in window_present
         return vk_result(vr, "vkAcquireNextImageKHR");
     }
     *wait = true;
