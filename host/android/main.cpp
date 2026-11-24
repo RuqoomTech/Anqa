@@ -13,6 +13,7 @@
 #include <string>
 
 #include <dlfcn.h>
+#include <jni.h>
 
 namespace {
 
@@ -29,6 +30,11 @@ std::string library_dir() {
 }
 
 }  // namespace
+
+// The touch overlay's buttons (launcher TouchOverlay.kt, #44), from Android's UI thread.
+extern "C" JNIEXPORT void JNICALL Java_com_ruqoomtech_anqa_TouchOverlay_nativeButtons(JNIEnv*, jclass, jint buttons) {
+    anqa_host_input_touch(static_cast<uint32_t>(buttons));
+}
 
 int main(int, char**) {
     char line[512];

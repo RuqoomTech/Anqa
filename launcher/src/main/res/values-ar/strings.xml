@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">عنقاء</string>
+    <!-- Touch buttons (#44) -->
+    <string name="touch_start">ابدأ</string>
+    <string name="touch_select">اختيار</string>
 </resources>
