@@ -22,9 +22,9 @@ android {
         }
         externalNativeBuild {
             cmake {
-                // Only the app's library; it pulls in libSDL3.so. The host tests build from the
-                // android-arm64 CMake preset instead.
-                targets += "anqa_app"
+                // The app's library (it pulls in libSDL3.so) and the test runtime it runs (#42).
+                // The host tests build from the android-arm64 CMake preset instead.
+                targets += listOf("anqa_app", "anqa_runtime_test")
             }
         }
     }
@@ -35,6 +35,14 @@ android {
         cmake {
             path = file("../CMakeLists.txt")
             version = "3.31.6"
+        }
+    }
+
+    // Extract the native libraries at install: the plugin loader opens runtimes by file path,
+    // which a library kept inside the APK doesn't have (#42).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 

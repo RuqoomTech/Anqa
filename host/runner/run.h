@@ -1,5 +1,6 @@
-// anqa_run (#38): runs one runtime plugin on Linux, in a window or headless, with the host's
-// video, audio and input. A library so host_runner_test can drive it in-process.
+// anqa_run (#38): runs one runtime plugin, in a window or headless, with the host's video,
+// audio and input. A library so host_runner_test can drive it in-process, and so the Android
+// app runs plugins the same way (#42); the anqa_run program itself is Linux only.
 #pragma once
 
 #include <cstdint>
