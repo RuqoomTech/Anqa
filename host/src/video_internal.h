@@ -8,6 +8,7 @@
 #include <vector>
 
 struct SDL_Window;
+union SDL_Event;
 
 #define ANQA_VK_INSTANCE_FNS(X)                                                          \
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) \
@@ -83,7 +84,6 @@ struct Video {
     VkCommandBuffer blit = VK_NULL_HANDLE;  // frame image to swapchain image, recorded per frame
     bool recreate = false;
     bool surface_lost = false;  // VK_ERROR_SURFACE_LOST_KHR: the window needs a new surface
-    bool close_requested = false;
     uint64_t presents = 0;
 };
 
@@ -103,7 +103,7 @@ int window_device(Video& v);  // after the device: functions, semaphore, blit co
 // *wait, whether `acquired` was signalled, so the submission must wait on it (even on error).
 int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait);
 int window_present(Video& v, uint32_t image);  // after the submission
-int window_pump(Video& v);  // window events; 1 once the user asked to close
+void window_event(Video& v, const SDL_Event& e);  // resize, minimise and the like, from anqa_host_pump
 void window_destroy_device_objects(Video& v);  // before vkDestroyDevice
 void window_destroy_surface(Video& v);  // before vkDestroyInstance
 void window_close(Video& v);  // after it
