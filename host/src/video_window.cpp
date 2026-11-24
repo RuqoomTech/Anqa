@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 namespace anqa {
 namespace {
@@ -126,6 +127,7 @@ int create_swapchain(Video& v) {
     r = vk_result(v.vkGetSwapchainImagesKHR(v.vk.device, v.swapchain, &count, nullptr), "vkGetSwapchainImagesKHR");
     if (r == PHAL_OK) {
         v.swap_images.resize(count);
+        v.rendered.reserve(count);  // so the push_back below can't throw and leak a semaphore
         r = vk_result(v.vkGetSwapchainImagesKHR(v.vk.device, v.swapchain, &count, v.swap_images.data()),
                       "vkGetSwapchainImagesKHR");
     }
@@ -292,7 +294,12 @@ int window_acquire(Video& v, uint32_t* image, bool* present, bool* wait) {
         if (r != PHAL_OK) return r;
     }
     if (v.recreate || !v.swapchain) {
-        const int r = create_swapchain(v);
+        int r;
+        try {
+            r = create_swapchain(v);
+        } catch (const std::bad_alloc&) {  // never across the C ABI; the rebuild retry cleans up
+            r = PHAL_ERR_NO_MEMORY;
+        }
         if (r != PHAL_OK) {
             v.recreate = true;  // try again next frame, not only after the next resize
             return r;
