@@ -153,7 +153,39 @@ int create_swapchain(Video& v) {
     return PHAL_OK;
 }
 
-// Clears the swapchain image to black and scales the frame into it, keeping its aspect ratio.
+// The counter's box (#43), copied into the image's top-left corner after the blit, as much of
+// it as fits. The box is drawn again only when the text or the window's scale changes; the
+// buffer is free to write, since every end_frame waits for the GPU.
+void record_overlay(Video& v, VkImage dst, VkImageMemoryBarrier& barrier) {
+    const std::size_t n = std::strlen(v.overlay_text);
+    if (n == 0 || !v.overlay_pixels) return;
+    const uint32_t scale = overlay::scale_for(v.extent.width, v.extent.height);
+    if (scale != v.overlay_scale) {
+        overlay::draw(v.overlay_text, scale, v.overlay_pixels);
+        v.overlay_scale = scale;
+    }
+    // Clear of rounded corners, and below the status bar Android draws over the app (on the
+    // S26 Ultra about 110 px; 16 font pixels there are 128).
+    const uint32_t x = 6 * scale;
+    const uint32_t y = 16 * scale;
+    const uint32_t w = overlay::clipped(overlay::box_width(n, scale), x, v.extent.width);
+    const uint32_t h = overlay::clipped(overlay::box_height(scale), y, v.extent.height);
+    if (w == 0 || h == 0) return;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;  // after the blit's writes
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    v.vkCmdPipelineBarrier(v.blit, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
+                           0, nullptr, 1, &barrier);
+    VkBufferImageCopy region{};
+    region.bufferRowLength = overlay::box_width(n, scale);  // the box's rows, even when clipped
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
+    region.imageExtent = {w, h, 1};
+    v.vkCmdCopyBufferToImage(v.blit, v.overlay_buffer, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+}
+
+// Clears the swapchain image to black and scales the frame into it, keeping its aspect ratio,
+// then adds the overlay.
 int record_blit(Video& v, uint32_t image) {
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -196,6 +228,8 @@ int record_blit(Video& v, uint32_t image) {
     region.dstOffsets[1] = {static_cast<int32_t>((ew - dw) / 2 + dw), static_cast<int32_t>((eh - dh) / 2 + dh), 1};
     v.vkCmdBlitImage(v.blit, v.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      1, &region, VK_FILTER_LINEAR);
+
+    record_overlay(v, dst, barrier);
 
     barrier.dstAccessMask = 0;  // the present waits on a semaphore, which makes the writes visible
     barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -266,6 +300,34 @@ int window_device(Video& v) {
     cai.commandBufferCount = 1;
     r = vk_result(v.vkAllocateCommandBuffers(v.vk.device, &cai, &v.blit), "vkAllocateCommandBuffers");
     if (r != PHAL_OK) return r;
+    // The overlay's buffer, for the largest box. Host-coherent, which every device has for
+    // host-visible memory, so writes need no flush.
+    VkBufferCreateInfo bci{};
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = overlay::kMaxBytes;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    r = vk_result(v.vkCreateBuffer(v.vk.device, &bci, nullptr, &v.overlay_buffer), "vkCreateBuffer");
+    if (r != PHAL_OK) return r;
+    VkMemoryRequirements req;
+    v.vkGetBufferMemoryRequirements(v.vk.device, v.overlay_buffer, &req);
+    const int type = memory_type(v, req.memoryTypeBits,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (type < 0) return PHAL_ERR_UNSUPPORTED;
+    VkMemoryAllocateInfo mai{};
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = static_cast<uint32_t>(type);
+    r = vk_result(v.vkAllocateMemory(v.vk.device, &mai, nullptr, &v.overlay_memory), "vkAllocateMemory");
+    if (r == PHAL_OK) {
+        r = vk_result(v.vkBindBufferMemory(v.vk.device, v.overlay_buffer, v.overlay_memory, 0), "vkBindBufferMemory");
+    }
+    void* mapped = nullptr;
+    if (r == PHAL_OK) {
+        r = vk_result(v.vkMapMemory(v.vk.device, v.overlay_memory, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory");
+    }
+    if (r != PHAL_OK) return r;
+    v.overlay_pixels = static_cast<uint8_t*>(mapped);
     return create_swapchain(v);
 }
 
@@ -381,6 +443,12 @@ void window_destroy_device_objects(Video& v) {
     if (v.swapchain) release_swapchain(v);  // exists only once every function loaded
     if (v.acquired) v.vkDestroySemaphore(v.vk.device, v.acquired, nullptr);
     v.acquired = VK_NULL_HANDLE;
+    if (v.overlay_buffer) v.vkDestroyBuffer(v.vk.device, v.overlay_buffer, nullptr);
+    if (v.overlay_memory) v.vkFreeMemory(v.vk.device, v.overlay_memory, nullptr);  // unmaps it
+    v.overlay_buffer = VK_NULL_HANDLE;
+    v.overlay_memory = VK_NULL_HANDLE;
+    v.overlay_pixels = nullptr;
+    v.overlay_scale = 0;
 }
 
 void window_destroy_surface(Video& v) {

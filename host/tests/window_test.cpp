@@ -85,11 +85,20 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 2; ++i) CHECK(render());
     info = info_now();
     CHECK_EQ(info.presents, 3u);
+    std::printf("refresh %u mHz\n", info.refresh_mhz);
     CHECK(info.window_width > 0 && info.window_height > 0);
     std::printf("window %ux%u\n", info.window_width, info.window_height);
 
+    // The counter overlay (#43): only the set it can draw, and never in the frame itself.
+    CHECK_EQ(anqa_host_video_overlay("fps"), PHAL_ERR_INVALID);
+    CHECK_EQ(anqa_host_video_overlay("120 FPS P99 8.4"), PHAL_OK);
+    CHECK(render());
+    CHECK_EQ(anqa_host_video_read_frame(pixels.data(), pixels.size()), PHAL_OK);
+    check_pixels(pixels, 3);  // the fourth frame's pattern, every pixel, no text in it
+
     // Each resize gives a swapchain of the window's new pixel size at the next frame, in both
-    // directions and both aspect ratios (the blit letterboxes or pillarboxes the frame).
+    // directions and both aspect ratios (the blit letterboxes or pillarboxes the frame). The
+    // overlay is copied at each size, clipped in the small ones (validation checks the copy).
     const int sizes[][2] = {{800, 600}, {320, 200}, {1024, 300}, {300, 1024}, {640, 480}};
     for (const auto& size : sizes) {
         CHECK(SDL_SetWindowSize(window, size[0], size[1]));
@@ -142,6 +151,9 @@ int main(int argc, char** argv) {
         CHECK(render());
     }
 
+    CHECK_EQ(anqa_host_video_overlay(nullptr), PHAL_OK);  // hidden again
+    CHECK(render());
+
     // Closing the window: pump says so from then on.
     CHECK_EQ(anqa_host_pump(), 0);
     SDL_Event close{};
@@ -157,7 +169,9 @@ int main(int argc, char** argv) {
     CHECK(host_window() == nullptr);  // stop closed the window
 
     // Teardown errors (leaked swapchains, semaphores) show at the next start.
+    CHECK_EQ(anqa_host_video_overlay("1"), PHAL_ERR_STATE);  // video stopped
     if (anqa_host_video_start_headless() == PHAL_OK) {
+        CHECK_EQ(anqa_host_video_overlay("1"), PHAL_OK);  // kept, never drawn
         CHECK_EQ(info_now().validation_errors, 0u);
         anqa_host_video_stop();
     }

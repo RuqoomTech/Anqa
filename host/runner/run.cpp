@@ -1,8 +1,10 @@
 #include "run.h"
 
 #include "anqa_host.h"
+#include "frame_stats.h"
 #include "golden.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cinttypes>
 #include <cstdio>
@@ -67,7 +69,63 @@ void log_video(const char* what, uint64_t frames) {
     log(info.validation_errors ? PHAL_LOG_ERROR : PHAL_LOG_INFO, line);
 }
 
-int frames_loop(const rt_plugin* rt, uint64_t limit, uint64_t* frames) {
+// Frame times (#43): each pass of the loop, from one frame's end to the next. Logged every
+// 10 s, for those 10 s and since the start (on Android the process is often killed without a
+// last line), and shown in the window's corner once a second.
+struct Pace {
+    FrameStats recent;
+    FrameStats total;
+    uint64_t period_ns = 0;  // the display's, refreshed with every log
+    uint64_t last = 0;
+    uint64_t logged = 0;
+    uint64_t shown = 0;
+    uint64_t shown_frames = 0;
+};
+
+constexpr uint64_t kSecond = 1'000'000'000;
+
+void log_frames(const char* what, const FrameStats& s) {
+    char line[256];
+    std::snprintf(line, sizeof line,
+                  "anqa_run: frame times, %s: %" PRIu64 " frames, p50 %.2f ms, p99 %.2f ms, max %.2f ms, %" PRIu64
+                  " missed",
+                  what, s.count, s.percentile_ns(50) / 1e6, s.percentile_ns(99) / 1e6, s.max_ns / 1e6, s.missed);
+    log(PHAL_LOG_INFO, line);
+}
+
+uint64_t display_period() {
+    anqa_video_info info{};
+    anqa_host_video_info(&info);
+    return refresh_period_ns(info.refresh_mhz);
+}
+
+void pace_frame(Pace* p, uint64_t frames, bool window) {
+    const uint64_t now = anqa_host_api()->time_ns();
+    p->recent.add(now - p->last, p->period_ns);
+    p->total.add(now - p->last, p->period_ns);
+    p->last = now;
+    if (now - p->logged >= 10 * kSecond) {
+        log_frames("last 10 s", p->recent);
+        log_frames("since start", p->total);
+        log_video("running", frames);
+        p->recent = FrameStats{};
+        p->logged = now;
+        p->period_ns = display_period();
+    }
+    if (window && now - p->shown >= kSecond) {
+        const uint64_t fps = std::min<uint64_t>(9999, (frames - p->shown_frames) * kSecond / (now - p->shown));
+        char text[32];
+        std::snprintf(text, sizeof text, "%" PRIu64 " FPS P99 %.1f", fps,
+                      std::min(9999.9, p->recent.percentile_ns(99) / 1e6));
+        anqa_host_video_overlay(text);
+        p->shown = now;
+        p->shown_frames = frames;
+    }
+}
+
+int frames_loop(const rt_plugin* rt, uint64_t limit, bool window, uint64_t* frames, Pace* pace) {
+    pace->period_ns = display_period();
+    pace->last = pace->logged = pace->shown = anqa_host_api()->time_ns();
     while (limit == 0 || *frames < limit) {
         // PHAL_ERR_STATE (headless, no gamepad support): no events to take, nothing to stop for.
         if (anqa_host_pump() == 1) return kExitOk;  // the user quit
@@ -82,8 +140,7 @@ int frames_loop(const rt_plugin* rt, uint64_t limit, uint64_t* frames) {
             log(PHAL_LOG_ERROR, line);
             return kExitPluginError;
         }
-        // Every 10 s at 60 Hz: on Android the process is often killed without a last line.
-        if (++*frames % 600 == 0) log_video("running", *frames);
+        pace_frame(pace, ++*frames, window);
         if (r == RT_FRAME_EXIT) return kExitOk;
     }
     return kExitOk;
@@ -242,7 +299,9 @@ int run(const Options& o, uint64_t* frames_run) {
             fail("load", r);
             code = kExitPluginError;
         } else {
-            code = frames_loop(rt, o.frames, &frames);
+            Pace pace;
+            code = frames_loop(rt, o.frames, !o.headless, &frames, &pace);
+            log_frames("since start", pace.total);
             log_video("done", frames);
             if (code == kExitOk && !o.golden.empty()) code = check_golden(o.golden);
         }

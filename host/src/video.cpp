@@ -6,6 +6,7 @@
 #include "host_internal.h"
 #include "video_internal.h"
 
+#include <SDL3/SDL.h>
 #include <dlfcn.h>
 
 #include <atomic>
@@ -42,6 +43,15 @@ int vk_result(VkResult r, const char* what) {
     case VK_ERROR_FEATURE_NOT_PRESENT: return PHAL_ERR_UNSUPPORTED;
     default: return PHAL_ERR_INVALID;
     }
+}
+
+int memory_type(const Video& v, uint32_t bits, VkMemoryPropertyFlags want) {
+    for (uint32_t i = 0; i < v.memory.memoryTypeCount; ++i) {
+        if ((bits & (1u << i)) && (v.memory.memoryTypes[i].propertyFlags & want) == want) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
 }  // namespace anqa
@@ -101,16 +111,6 @@ bool has_extension(PFN_vkEnumerateInstanceExtensionProperties enumerate, const c
         if (std::strcmp(l.layerName, name) == 0) return true;
     }
     return false;
-}
-
-// The first memory type allowed by `bits` with all of `want`, or -1.
-int memory_type(const Video& v, uint32_t bits, VkMemoryPropertyFlags want) {
-    for (uint32_t i = 0; i < v.memory.memoryTypeCount; ++i) {
-        if ((bits & (1u << i)) && (v.memory.memoryTypes[i].propertyFlags & want) == want) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
 }
 
 void destroy_frame(Video& v) {
@@ -506,8 +506,8 @@ int video_end_frame(const VkCommandBuffer* cmds, uint32_t count) {
         r = window_present(v, image);
         if (r == PHAL_ERR_DEVICE_LOST) return r;
     }
-    // Wait for the frame, its copy and blit; FIFO presents pace the loop. Frame pacing that
-    // lets the CPU run ahead comes with the frame stats work (#43).
+    // Wait for the frame, its copy and blit; FIFO presents pace the loop. The CPU never runs
+    // ahead, which also keeps the overlay's buffer (#43) free to rewrite before the next blit.
     // If the wait or reset fails the fence can't be reused, so no later frame could be
     // submitted: report the device as lost, and the runtime shuts down (phal.h).
     if (vk_result(v.vkWaitForFences(v.vk.device, 1, &v.fence, VK_TRUE, UINT64_MAX), "vkWaitForFences") != PHAL_OK ||
@@ -597,10 +597,22 @@ extern "C" int anqa_host_video_info(anqa_video_info* out) {
         out->window_height = v.extent.height;
     }
     out->presents = v.presents;
+    if (v.window) {
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(v.window));
+        if (mode && mode->refresh_rate > 0) out->refresh_mhz = static_cast<uint32_t>(mode->refresh_rate * 1000.0f + 0.5f);
+    }
     if (v.have_frame) {
         out->frame_width = v.width;
         out->frame_height = v.height;
     }
+    return PHAL_OK;
+}
+
+extern "C" int anqa_host_video_overlay(const char* text) {
+    if (!g_video) return PHAL_ERR_STATE;
+    if (text && !anqa::overlay::valid(text)) return PHAL_ERR_INVALID;
+    std::snprintf(g_video->overlay_text, sizeof g_video->overlay_text, "%s", text ? text : "");
+    g_video->overlay_scale = 0;  // drawn again at the next frame
     return PHAL_OK;
 }
 
