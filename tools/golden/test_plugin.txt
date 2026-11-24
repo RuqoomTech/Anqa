@@ -1,0 +1,6 @@
+# Golden frame: frame 60 of the test runtime (runtimes/test, 320x240 RGBA8, colour bars with
+# the marker at x = 208), `anqa_run --headless --frames 61 --golden`, FNV-1a 64 of its pixels,
+# on lavapipe only (ADR 0008). Its frame 0 equals offscreen_pattern.txt. Re-record only in its
+# own reviewed PR that names the old and new Mesa versions.
+# Recorded on Mesa 25.2.8 (lavapipe), Ubuntu 24.04.
+40148c4fc88a8725

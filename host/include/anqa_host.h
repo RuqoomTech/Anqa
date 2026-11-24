@@ -113,6 +113,8 @@ typedef struct anqa_video_info {
     uint32_t window_width;   /* the swapchain's size in pixels; 0 headless or while minimised */
     uint32_t window_height;
     uint64_t presents;       /* frames presented since video started */
+    uint32_t frame_width;    /* the last finished frame's size, what read_frame copies; 0 if */
+    uint32_t frame_height;   /* there is none since the last video_configure */
 } anqa_video_info;
 /* The device in use, and the window's state after the last frame. Frame thread: the window
  * fields change during video_end_frame. Returns PHAL_OK, PHAL_ERR_INVALID (NULL) or

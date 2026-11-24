@@ -3,6 +3,7 @@
 // without it they skip (77) unless ANQA_REQUIRE_VULKAN=1.
 #include "anqa_host.h"
 #include "check.h"
+#include "golden.h"
 #include "run.h"
 
 #include <unistd.h>
@@ -71,21 +72,41 @@ void check_parse() {
         CHECK(!parse({"--size", bad, "x.so"}, &o));
     }
     CHECK(!parse({"--module", "", "x.so"}, &o));
+    CHECK(parse({"--golden", "g.txt", "x.so"}, &o));
+    CHECK_EQ(o.golden, std::string("g.txt"));
+    CHECK(!parse({"--golden", "", "x.so"}, &o, &error));
+    CHECK_EQ(error, std::string("--golden: empty path"));
+    CHECK(!parse({"x.so", "--golden"}, &o, &error));
+    CHECK_EQ(error, std::string("--golden needs a value"));
     CHECK(parse({"-", "--headless"}, &o));  // a lone "-" is a file name
     CHECK_EQ(o.plugin, std::string("-"));
 }
 
 std::string fixture(const char* variant) { return g_fixtures + "/runner_plugin_" + variant + ".so"; }
 
-int run(const char* variant, uint64_t frames_limit, uint64_t* frames, const char* module = "game.so",
-        bool headless = true) {
+anqa_run::Options options(const std::string& plugin, uint64_t frames_limit) {
     anqa_run::Options o;
-    o.headless = headless;
+    o.headless = true;
     o.width = 320;
     o.height = 240;
     o.frames = frames_limit;
+    o.plugin = plugin;
+    return o;
+}
+
+int run(const char* variant, uint64_t frames_limit, uint64_t* frames, const char* module = "game.so",
+        bool headless = true) {
+    anqa_run::Options o = options(fixture(variant), frames_limit);
+    o.headless = headless;
     o.module = module;
-    o.plugin = fixture(variant);
+    return anqa_run::run(o, frames);
+}
+
+// The real test runtime (#39), its last frame compared with a golden file.
+int run_runtime(uint64_t frames_limit, const std::string& golden, uint64_t* frames, bool headless = true) {
+    anqa_run::Options o = options(ANQA_TEST_RUNTIME, frames_limit);
+    o.headless = headless;
+    o.golden = golden;
     return anqa_run::run(o, frames);
 }
 
@@ -131,6 +152,13 @@ int main() {
     }
     CHECK_EQ(first, anqa_run::kExitOk);
     CHECK_EQ(frames, uint64_t{60});
+    // Golden hashes only compare on lavapipe; elsewhere --golden just prints the hash.
+    anqa_video_info info{};
+    CHECK_EQ(anqa_host_video_start_headless(), PHAL_OK);
+    CHECK_EQ(anqa_host_video_info(&info), PHAL_OK);
+    anqa_host_video_stop();
+    const bool lavapipe = golden::is_lavapipe(info.device_name);
+    const int differs = lavapipe ? anqa_run::kExitGolden : anqa_run::kExitOk;
 
     CHECK_EQ(run("exit", 0, &frames), anqa_run::kExitOk);  // no limit: the game quits
     CHECK_EQ(frames, uint64_t{10});
@@ -149,13 +177,35 @@ int main() {
     // In a window too (SDL's offscreen driver, set by CTest).
     CHECK_EQ(run("ok", 3, &frames, "game.so", false), anqa_run::kExitOk);
     CHECK_EQ(frames, uint64_t{3});
+
+    // The test runtime: frame 60 is the golden one, headless and in a window; frame 59, another
+    // hash, a file with no hash, or a plugin that never finishes a frame fail with 6.
+    const std::string good = ANQA_GOLDEN_DIR "/test_plugin.txt";
+    const std::string wrong = g_fixtures + "/runner_test_wrong_golden.txt";
+    if (FILE* f = std::fopen(wrong.c_str(), "w")) {
+        std::fputs("# not the frame\n0123456789abcdef\n", f);
+        std::fclose(f);
+    }
+    CHECK_EQ(run_runtime(61, good, &frames), anqa_run::kExitOk);
+    CHECK_EQ(frames, uint64_t{61});
+    CHECK_EQ(run_runtime(61, good, &frames, false), anqa_run::kExitOk);
+    CHECK_EQ(run_runtime(60, good, &frames), differs);
+    CHECK_EQ(frames, uint64_t{60});  // the frames ran; only the hash is wrong
+    CHECK_EQ(run_runtime(61, wrong, &frames), differs);
+    CHECK_EQ(run_runtime(1, g_fixtures + "/no_such_golden.txt", &frames), differs);
+    std::remove(wrong.c_str());
+    anqa_run::Options none = options(fixture("ok"), 3);  // draws nothing
+    none.module = "game.so";
+    none.golden = good;
+    CHECK_EQ(anqa_run::run(none, &frames), anqa_run::kExitGolden);
+    CHECK_EQ(frames, uint64_t{3});
     // After all that, everything still starts: each run stopped what it started.
     CHECK_EQ(run("ok", 1, &frames), anqa_run::kExitOk);
     CHECK_EQ(frames, uint64_t{1});
     // And nothing is left started: each part starts here, so none was still on.
     CHECK_EQ(anqa_host_video_start_headless(), PHAL_OK);
-    // Nor did any run upset Vulkan: the layer counts errors since the process started.
-    anqa_video_info info{};
+    // Nor did any run upset Vulkan, the test runtime's drawing included: the layer counts
+    // errors since the process started.
     CHECK_EQ(anqa_host_video_info(&info), PHAL_OK);
     CHECK_EQ(info.validation_errors, uint64_t{0});
     CHECK_EQ(anqa_host_audio_start(), PHAL_OK);

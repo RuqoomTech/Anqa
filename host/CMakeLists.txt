@@ -98,16 +98,19 @@ foreach(test host_video_test host_window_test)
   target_link_libraries(${test} PRIVATE anqa_host)
   target_compile_options(${test} PRIVATE ${ANQA_WARNINGS})
   target_compile_definitions(${test} PRIVATE ANQA_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tools/golden")
+  target_include_directories(${test} PRIVATE runner ${CMAKE_SOURCE_DIR}/runtimes/test)  # golden.h, pattern.h
   add_test(NAME ${test} COMMAND ${test})
   set_tests_properties(${test} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
     ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_VIDEO_DRIVER=offscreen")
 endforeach()
 # The tone generator, and phal audio on SDL's dummy driver (plays in real time, no sound card).
 add_executable(host_tone_test tests/tone_test.cpp)
+target_include_directories(host_tone_test PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/test)  # tone.h
 target_compile_options(host_tone_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_tone_test COMMAND host_tone_test)
 add_executable(host_audio_test tests/audio_test.cpp)
 target_link_libraries(host_audio_test PRIVATE anqa_host)
+target_include_directories(host_audio_test PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/test)  # tone.h
 target_compile_options(host_audio_test PRIVATE ${ANQA_WARNINGS})
 add_test(NAME host_audio_test COMMAND host_audio_test)
 set_tests_properties(host_audio_test PROPERTIES TIMEOUT 60 ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
@@ -138,19 +141,22 @@ if(NOT ANDROID)
   endforeach()
   add_executable(host_runner_test tests/runner_test.cpp)
   target_link_libraries(host_runner_test PRIVATE anqa_run_lib)
-  add_dependencies(host_runner_test ${ANQA_RUNNER_PLUGINS})
+  target_compile_definitions(host_runner_test PRIVATE ANQA_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tools/golden"
+    ANQA_TEST_RUNTIME="$<TARGET_FILE:anqa_runtime_test>")
+  add_dependencies(host_runner_test ${ANQA_RUNNER_PLUGINS} anqa_runtime_test)
   foreach(target anqa_run_lib anqa_run host_runner_test)
     target_compile_options(${target} PRIVATE ${ANQA_WARNINGS})
   endforeach()
   add_test(NAME host_runner_test COMMAND host_runner_test)
   set_tests_properties(host_runner_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
     ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*;SDL_AUDIO_DRIVER=dummy;SDL_VIDEO_DRIVER=offscreen")
-  # The program itself: 60 frames headless (4 = video can't start: no Vulkan), and its usage
-  # message (host_runner_test checks the exit codes).
-  add_test(NAME anqa_run_headless
-    COMMAND anqa_run --headless --frames 60 $<TARGET_FILE:runner_plugin_ok>)
-  set_tests_properties(anqa_run_headless PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 120
-    PASS_REGULAR_EXPRESSION "anqa_run: 60 frames" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
+  # The program itself: the test runtime's frame 60 against its golden hash (#39; 4 = video
+  # can't start: no Vulkan, 6 = a different frame), and the usage message (host_runner_test
+  # checks the exit codes).
+  add_test(NAME test_plugin_golden COMMAND anqa_run --headless --frames 61
+    --golden ${CMAKE_SOURCE_DIR}/tools/golden/test_plugin.txt $<TARGET_FILE:anqa_runtime_test>)
+  set_tests_properties(test_plugin_golden PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 120
+    ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
   add_test(NAME anqa_run_usage COMMAND anqa_run)
   set_tests_properties(anqa_run_usage PROPERTIES PASS_REGULAR_EXPRESSION "anqa_run: no plugin given")
 endif()

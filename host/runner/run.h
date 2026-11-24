@@ -13,6 +13,7 @@ constexpr int kExitUsage = 2;
 constexpr int kExitPlugin = 3;       // the plugin can't be opened, or its rt_plugin is bad
 constexpr int kExitHost = 4;         // video can't start (no Vulkan, no display)
 constexpr int kExitPluginError = 5;  // init, load or run_frame returned an error
+constexpr int kExitGolden = 6;       // --golden: no frame, no readable golden file, or a different hash
 
 struct Options {
     bool headless = false;
@@ -20,6 +21,7 @@ struct Options {
     uint32_t width = 1280;
     uint32_t height = 720;
     std::string module;  // passed to rt_plugin.load; empty = NULL
+    std::string golden;  // a tools/golden/ file to compare the last frame with; empty = none
     std::string plugin;
     bool help = false;
 };
