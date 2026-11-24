@@ -239,11 +239,16 @@ int main() {
     unplug(after);
     CHECK_EQ(anqa_host_pump(), 0);
     CHECK_EQ(pad(1).source, PHAL_PAD_TOUCH);
+    // A press queued but never pumped is dropped with the run. SDL's events stay up across it,
+    // as video keeps them on Android, so the queue isn't emptied for us.
+    CHECK(SDL_InitSubSystem(SDL_INIT_EVENTS));
+    anqa_host_input_touch(PHAL_BTN_SOUTH);
     anqa_host_input_stop();
-    // A new run starts without it.
+    // A new run starts without the touch pad, and without the queued press.
     CHECK_EQ(anqa_host_input_start(), PHAL_OK);
     CHECK_EQ(anqa_host_pump(), 0);
     CHECK(all_zero(pad(1)));
     anqa_host_input_stop();
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return check_result();
 }

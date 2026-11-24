@@ -227,6 +227,8 @@ extern "C" int anqa_host_input_start(void) {
     g_live[kKeyboard].pad.connected = 1;
     g_live[kKeyboard].pad.source = PHAL_PAD_KEYBOARD;
     if (!g_touch_registered) g_touch_registered = SDL_RegisterEvents(1);  // 0: none left, no touch
+    // A touch pushed as the last run stopped (after stop's flush) must not press for this one.
+    if (g_touch_registered) SDL_FlushEvent(g_touch_registered);
     g_touch_event = g_touch_registered;
     g_started = true;
     input_snapshot();
@@ -238,6 +240,7 @@ extern "C" void anqa_host_input_stop(void) {
     using namespace anqa;
     if (!g_started) return;
     g_touch_event = 0;
+    if (g_touch_registered) SDL_FlushEvent(g_touch_registered);  // queued, never pumped: dropped
     reset();
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     g_started = false;
