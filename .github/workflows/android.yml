@@ -52,8 +52,9 @@ jobs:
           cmake --build --preset android-arm64
           file build/android-arm64/host/host_api_test | tee /dev/stderr | grep -q "ARM aarch64"
 
+      # Release too: its native build (RelWithDebInfo, NDEBUG) compiles code the debug one skips.
       - name: Launcher APK
-        run: ./gradlew :launcher:assembleDebug
+        run: ./gradlew :launcher:assembleDebug :launcher:assembleRelease
 
       - name: Check APK
         run: |
