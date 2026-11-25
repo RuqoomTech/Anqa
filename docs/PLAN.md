@@ -116,9 +116,9 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 
 Prompt:
 ```
-Read docs/decisions/0010 and 0011. Using only psx-spx and the MIPS R3000 documentation,
-plan the next Phase 2 issue: files to touch and tests to add. Don't look at or copy
-PSXRecomp, DuckStation or any other emulator or recompiler. Plan first.
+Read docs/decisions/0010 and 0011. Write code from psx-spx and the MIPS R3000
+documentation; other projects' docs and write-ups are fine for ideas, never their code.
+Plan the next Phase 2 issue: files to touch and tests to add. Plan first.
 ```
 
 Done when Ridge Racer is playable start to finish on the S26 Ultra.
