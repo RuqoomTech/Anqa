@@ -75,7 +75,7 @@ Phase 2 issues in order; see the [milestone](https://github.com/RuqoomTech/Anqa/
 Owner, on the S26 Ultra when convenient: the controller check for #45 (steps in the notes) and the #46 checks (progress row margins, Back and Recents from the test runtime), and the #83 check: `adb shell am start -n com.ruqoomtech.anqa/.MainActivity --es runtime ps1`, then `adb logcat -s anqa` shows `libanqa_runtime_ps1.so: platform ps1, ABI v1` and `ps1: no BIOS: ...` (or `ps1: BIOS loaded` once the BIOS is in `files/imports/ps1-bios.bin`).
 
 ## Blockers
-- #85 onward needs the owner's PS1 BIOS dump (and its console model, e.g. SCPH-1001) in the local dump folder. The runtime reads it as `ps1-bios.bin` at the top of the imports root: `anqa_run --imports <dir>` on Linux, `files/imports/ps1-bios.bin` on the phone.
+- The owner's PS1 BIOS dumps are in `ps1 bios/` (local only, ignored by git, never committed or put in a pack): SCPH1001 (the USA console, matching Ridge Racer (USA)), SCPH5500, SCPH5501 and SCPH5502, each 524288 bytes. SCPH1001 and SCPH5501 load in the runtime (`ps1: BIOS loaded`, 2026-11-25). The runtime reads one as `ps1-bios.bin` at the top of the imports root: copy it into a temporary directory for `anqa_run --imports <dir>` on Linux, or to `files/imports/ps1-bios.bin` on the phone.
 - #45's check needs a Bluetooth controller.
 
 ## Notes for the next session
