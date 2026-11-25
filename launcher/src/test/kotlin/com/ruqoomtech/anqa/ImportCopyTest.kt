@@ -66,6 +66,22 @@ class ImportCopyTest {
     }
 
     @Test
+    fun cancelAtTheEndPublishesNothing() {
+        // Cancel pressed while the last read waits for the end of the stream.
+        val cancel = AtomicBoolean(false)
+        val input = object : InputStream() {
+            val data = ByteArrayInputStream(bytes(1000))
+            override fun read(): Int = throw AssertionError("bulk reads only")
+            override fun read(b: ByteArray, off: Int, len: Int): Int =
+                data.read(b, off, len).also { if (it < 0) cancel.set(true) }
+        }
+        assertThrows(ImportCopy.Cancelled::class.java) {
+            ImportCopy.copy(dir, "game.iso", 1000, input, cancel, Long.MAX_VALUE) {}
+        }
+        assertEquals(emptyList<String>(), names())
+    }
+
+    @Test
     fun readErrorDeletesTemp() {
         val failing = object : InputStream() {
             var left = 1024 * 1024 + 5

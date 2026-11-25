@@ -17,11 +17,11 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
-        <!-- The first screen (#46). Same configChanges as MainActivity, so a rotation doesn't
-             recreate it in the middle of an import. -->
+        <!-- The first screen (#46). Size and rotation changes don't recreate it, so an import
+             keeps going; locale, font and theme changes do, so its strings and direction follow. -->
         <activity
             android:name=".LauncherActivity"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

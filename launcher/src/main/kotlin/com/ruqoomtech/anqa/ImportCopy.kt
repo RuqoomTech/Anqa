@@ -56,6 +56,7 @@ object ImportCopy {
                 }
                 out.fd.sync()
             }
+            if (cancel.get()) throw Cancelled()  // set during the last read or the sync
             val target = moveToFreeName(temp, dir, safeName(displayName))
             kept = true
             return target
