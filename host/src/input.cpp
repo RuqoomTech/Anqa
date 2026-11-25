@@ -182,7 +182,8 @@ void input_event(const SDL_Event& e) {
 #ifdef SDL_PLATFORM_ANDROID
         // Keyboard 0 (SDL_GLOBAL_KEYBOARD_ID) is SDL's stand-in for a gamepad not opened yet: A
         // as Enter, the D-pad as arrows. Android's real keyboard is 1; X11 uses 0, so Android only.
-        if (e.key.which == 0) break;
+        // Only presses: SDL also releases every held key as keyboard 0 when focus is lost.
+        if (e.key.which == 0 && e.key.down) break;
 #endif
         if (!e.key.repeat) press(g_live[kKeyboard].pad, key_button(e.key.scancode), e.key.down);
         break;
