@@ -17,6 +17,8 @@ code would force us to publish source; noncommercial licenses forbid our model.
 - CI runs tools/license_audit and fails on a forbidden license.
 
 ## Known cases
+(2026-11-25: ADR 0010 drops xboxrecomp, XenonRecomp and XenosRecomp; all console code is
+our own.)
 - xboxrecomp: MIT, except src/apu/ and src/nv2a/nv2a_regs.h (LGPL-2.1, from xemu).
   We never build or copy those files; we write replacements.
 - XenonRecomp, XenosRecomp: MIT. Allowed.
