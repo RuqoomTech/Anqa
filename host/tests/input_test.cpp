@@ -117,6 +117,22 @@ int main() {
     key(SDL_SCANCODE_RETURN, false);
     CHECK_EQ(anqa_host_pump(), 0);
     CHECK_EQ(pad(0).buttons, 0u);
+    // Losing focus releases every key (#45): on Android, SDL's own releases at focus loss come
+    // as keyboard 0, which input ignores there.
+    key(SDL_SCANCODE_Z, true);
+    key(SDL_SCANCODE_RETURN, true);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(0).buttons, PHAL_BTN_SOUTH | PHAL_BTN_START);
+    SDL_Event focus{};
+    focus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    CHECK(SDL_PushEvent(&focus));
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(0).connected, 1u);
+    CHECK_EQ(pad(0).buttons, 0u);
+    key(SDL_SCANCODE_Z, false);  // the late releases change nothing
+    key(SDL_SCANCODE_RETURN, false);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(0).buttons, 0u);
 
     // A gamepad plugs in: slot 1.
     Gamepad first = plug_in();
@@ -248,7 +264,83 @@ int main() {
     CHECK_EQ(anqa_host_input_start(), PHAL_OK);
     CHECK_EQ(anqa_host_pump(), 0);
     CHECK(all_zero(pad(1)));
+
+    // Gamepad edge cases (#45). Android's filter for SDL's keyboard stand-in for unopened
+    // gamepads (input.cpp) is Android-only and can't run here; it is checked on the phone.
+    // Pulled while held: nothing stays pressed, and plugged in again it is a clean pad.
+    Gamepad held = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK(SDL_SetJoystickVirtualButton(held.joystick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    CHECK(SDL_SetJoystickVirtualAxis(held.joystick, SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX));
+    CHECK(SDL_SetJoystickVirtualAxis(held.joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX));
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).buttons, PHAL_BTN_SOUTH);
+    CHECK_EQ(pad(1).axes[PHAL_AXIS_LEFT_X], 1.0f);
+    CHECK_EQ(pad(1).axes[PHAL_AXIS_RIGHT_TRIGGER], 1.0f);
+    unplug(held);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK(all_zero(pad(1)));
+    held = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);
+    g = pad(1);
+    CHECK_EQ(g.connected, 1u);
+    CHECK_EQ(g.buttons, 0u);
+    for (float a : g.axes) CHECK_EQ(a, 0.0f);
+    // Pulled and plugged in again within one pump: slot 1 again, clear, and nothing in slot 2.
+    CHECK(SDL_SetJoystickVirtualButton(held.joystick, SDL_GAMEPAD_BUTTON_EAST, true));
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).buttons, PHAL_BTN_EAST);
+    unplug(held);
+    held = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).connected, 1u);
+    CHECK_EQ(pad(1).source, PHAL_PAD_GAMEPAD);
+    CHECK_EQ(pad(1).buttons, 0u);
+    CHECK(all_zero(pad(2)));
+    unplug(held);
+    CHECK_EQ(anqa_host_pump(), 0);
+    // Plugged in and pulled before a pump: it can't be opened any more (a logged warning).
+    Gamepad gone = plug_in();
+    unplug(gone);
+    CHECK_EQ(anqa_host_pump(), 0);
+    for (uint32_t i = 1; i < PHAL_MAX_PADS; ++i) CHECK(all_zero(pad(i)));
+    // Input stops and starts with a gamepad still connected: it comes back in slot 1. SDL's
+    // virtual gamepads end with the joystick subsystem, so the test keeps that up, as a real
+    // device outlives it (Android keeps its device list across a joystick quit).
+    CHECK(SDL_InitSubSystem(SDL_INIT_JOYSTICK));
+    Gamepad stays = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).source, PHAL_PAD_GAMEPAD);
     anqa_host_input_stop();
+    CHECK_EQ(anqa_host_input_start(), PHAL_OK);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).connected, 1u);
+    CHECK_EQ(pad(1).source, PHAL_PAD_GAMEPAD);
+    CHECK(SDL_SetJoystickVirtualButton(stays.joystick, SDL_GAMEPAD_BUTTON_NORTH, true));
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).buttons, PHAL_BTN_NORTH);
+    CHECK(SDL_SetJoystickVirtualButton(stays.joystick, SDL_GAMEPAD_BUTTON_NORTH, false));
+    // Touch beside a gamepad takes slot 2; the gamepad leaves and comes back to slot 1, and
+    // touch keeps slot 2.
+    anqa_host_input_touch(PHAL_BTN_SOUTH);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).source, PHAL_PAD_GAMEPAD);
+    CHECK_EQ(pad(1).buttons, 0u);
+    CHECK_EQ(pad(2).source, PHAL_PAD_TOUCH);
+    CHECK_EQ(pad(2).buttons, PHAL_BTN_SOUTH);
+    unplug(stays);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK(all_zero(pad(1)));
+    CHECK_EQ(pad(2).source, PHAL_PAD_TOUCH);
+    stays = plug_in();
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(1).source, PHAL_PAD_GAMEPAD);
+    CHECK_EQ(pad(2).source, PHAL_PAD_TOUCH);
+    CHECK_EQ(pad(2).buttons, PHAL_BTN_SOUTH);
+    unplug(stays);
+
+    anqa_host_input_stop();
+    SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return check_result();
 }
