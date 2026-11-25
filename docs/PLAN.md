@@ -103,7 +103,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] Disc and executable reader: CUE with several BINs, ISO9660, `SYSTEM.CNF`, PS-X EXE; `ps1_info` tool
 - [x] MIPS R3000A decoder, COP0 and GTE instructions included
 - [x] Runtime skeleton: `rt_plugin`, memory map and mirrors, the user's BIOS from the imports root
-- [ ] Interpreter: every CPU instruction, delay slots, exceptions, COP0
+- [x] Interpreter: every CPU instruction, delay slots, exceptions, COP0
 - [ ] Interrupts, timers, DMA and VBlank; the BIOS runs to its first GPU command
 - [ ] GPU on Vulkan: VRAM, primitives, textures and CLUTs, display. The BIOS boot screen shows
 - [ ] CD-ROM controller. The BIOS boots Ridge Racer in the interpreter
