@@ -1,5 +1,9 @@
-// ps1_info <dump.cue>: prints a PS1 dump's tracks, SYSTEM.CNF and boot EXE header (#81).
-// Reads the files only; prints no disc contents beyond those fields.
+// ps1_info <dump.cue> [--disasm N]: prints a PS1 dump's tracks, SYSTEM.CNF and boot EXE header
+// (#81), and with --disasm the first N instructions from its pc (#82).
+// Reads the files only. Without --disasm it prints no disc contents beyond those fields; the
+// --disasm listing is the game's own code, so keep it local: never commit or post it.
+#include "cpu/disasm.h"
+#include "cpu/mips.h"
 #include "disc/boot.h"
 #include "disc/cue.h"
 #include "disc/disc.h"
@@ -7,6 +11,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -56,8 +61,16 @@ int fail(const std::string& what) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: ps1_info <dump.cue>\n");
+    // --disasm N: also disassemble N instructions from the EXE's pc (#82), and count the
+    // words of its code that don't decode.
+    long disasm_count = 0;
+    if (argc == 4 && std::strcmp(argv[2], "--disasm") == 0) {
+        char* end = nullptr;
+        disasm_count = std::strtol(argv[3], &end, 10);
+        if (*end || disasm_count <= 0) argc = 0;
+    }
+    if (argc != 2 && disasm_count == 0) {
+        std::fprintf(stderr, "usage: ps1_info <dump.cue> [--disasm N]\n");
         return 2;
     }
     const fs::path cue_path = argv[1];
@@ -118,5 +131,22 @@ int main(int argc, char** argv) {
     std::printf("  pc 0x%08x  gp 0x%08x  load 0x%08x size 0x%x\n", h->pc, h->gp, h->t_addr, h->t_size);
     std::printf("  data 0x%08x size 0x%x  bss 0x%08x size 0x%x  stack 0x%08x + 0x%x\n", h->d_addr, h->d_size,
                 h->b_addr, h->b_size, h->s_addr, h->s_size);
+    if (!disasm_count) return 0;
+
+    // parse_exe checked that t_size bytes follow the header.
+    const auto word = [&](uint32_t n) {
+        const uint8_t* p = exe.data() + kExeHeaderBytes + 4 * n;
+        return p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24;
+    };
+    const uint32_t words = h->t_size / 4;
+    uint32_t invalid = 0;
+    for (uint32_t n = 0; n < words; ++n) invalid += decode(word(n)).op == Op::Invalid;
+    std::printf("code: %u words, %u don't decode (data, or instructions the decoder lacks)\n", words, invalid);
+    if (h->pc < h->t_addr || (h->pc - h->t_addr) % 4) return fail("pc isn't a word in the loaded code");
+    const uint32_t first = (h->pc - h->t_addr) / 4;
+    for (uint32_t n = first; n < words && n - first < static_cast<unsigned long>(disasm_count); ++n) {
+        const uint32_t pc = h->t_addr + 4 * n;
+        std::printf("  %08x  %08x  %s\n", pc, word(n), disasm(word(n), pc).c_str());
+    }
     return 0;
 }

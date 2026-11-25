@@ -60,3 +60,16 @@ anqa_ps1_program(c_smoke SOURCES ${_dir}/programs/c_smoke.c)
 add_test(NAME ps1_exe_header COMMAND ${Python3_EXECUTABLE} ${_dir}/check_exe.py ${ANQA_PS1_EXES})
 add_test(NAME ps1_testprogs_tests
   COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${_dir} -p "test_*.py")
+
+# The decoder cases (#82): assembled and linked as raw words, then checked by ps1_mips_test.
+set(_cases_src ${CMAKE_SOURCE_DIR}/runtimes/ps1/tests/mips_cases.S)
+set(_cases ${CMAKE_CURRENT_BINARY_DIR}/mips_cases)
+add_custom_command(OUTPUT ${_cases}.bin
+  BYPRODUCTS ${_cases}.o ${_cases}.elf
+  COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -c ${_cases_src} -o ${_cases}.o
+  COMMAND ${ANQA_LD_LLD} -Ttext=0x80010000 -e 0x80010000 -o ${_cases}.elf ${_cases}.o
+  COMMAND ${ANQA_LLVM_OBJCOPY} -O binary -j .text ${_cases}.elf ${_cases}.bin
+  DEPENDS ${_cases_src}
+  COMMENT "PS1 decoder cases" VERBATIM)
+add_custom_target(ps1_mips_cases ALL DEPENDS ${_cases}.bin)
+add_test(NAME ps1_mips_cases COMMAND ps1_mips_test ${_cases}.bin ${_cases_src})
