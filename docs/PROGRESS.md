@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 2: PS1 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/3)), PS1 first with Ridge Racer (ADRs 0010 and 0011). Phase 1 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)) is complete except the controller check for #45 on the S26 Ultra. Phase 0 is complete.
 
 ## Current task
-PS1 disc and EXE reader ([#81](https://github.com/RuqoomTech/Anqa/issues/81)), branch `phase2/ps1-disc-reader`, [PR #96](https://github.com/RuqoomTech/Anqa/pull/96) open, stacked on `phase2/ps1-test-toolchain` ([PR #95](https://github.com/RuqoomTech/Anqa/pull/95), #80), which targets main (#94 merged). Merge #95 first, retargeting #96 to main before its branch is deleted.
+MIPS R3000A decoder ([#82](https://github.com/RuqoomTech/Anqa/issues/82)), branch `phase2/ps1-mips-decoder`, [PR #97](https://github.com/RuqoomTech/Anqa/pull/97) open.
 
 ## Done
 | Date | Task | PR |
@@ -55,23 +55,22 @@ PS1 disc and EXE reader ([#81](https://github.com/RuqoomTech/Anqa/issues/81)), b
 | 2026-11-25 | ADR 0010 (PS1 first, all console code ours) and ADR 0011 (PS1 design, lld build-only); PLAN.md (decisions, licenses, sizes, Phase 2 is PS1, later phases unordered), architecture.md, CLAUDE.md hard rules, manifest template, README, dumping guide; archives and the local dump folder ignored (#79); after Codex review and `/code-review`: the README hashes every file of the dump, manifest dump entries name their file, ADR 0001 marks xboxrecomp and XenonRecomp as not used, and stale phase references fixed | [#94](https://github.com/RuqoomTech/Anqa/pull/94) (merged) |
 | 2026-11-25 | PS1 test toolchain: `tools/ps1_testprogs/` builds our own PS1 test programs on Linux Clang hosts (clang `mipsel -march=mips1 -mno-check-zero-division`, lld, our `crt0.S` and `ps1.ld`): each is linked to an ELF (kept for its symbols), checked by `lint.py`, then `llvm-objcopy`'d to a PS-X EXE at 0x80010000 with the header from `crt0.S`. `lint.py` reads `llvm-objdump` and fails the build on an instruction outside the R3000A's MIPS I set or one objdump can't decode, a register read in its load delay slot (lwl/lwr pairs allowed; mfc0/mfc2 count as loads), and a HI/LO write within two instructions of mfhi/mflo. Programs `minimal.S` and `c_smoke.c`; CTest `ps1_exe_header` (`check_exe.py` on both EXEs) and `ps1_testprogs_tests` (`test_lint.py`, `test_check_exe.py`); host CI installs `lld` and `llvm`. A load-use mutant and a raw `teq` word turn the build red and leave no EXE (#80); after `/code-review`: lint.py also fails a load whose delay slot writes the loaded register (psx-spx doesn't say which write wins) and any allocated section `ps1.ld` doesn't place, objects track headers through depfiles and are named by path, and `-DANQA_PS1_TESTPROGS=OFF` skips the programs on machines without lld | [#95](https://github.com/RuqoomTech/Anqa/pull/95) |
 | 2026-11-25 | PS1 disc library `anqa_ps1_disc` (`runtimes/ps1/disc/`, pure C++, files through a `Source`/`Opener` interface so the runtime can use phal files): CUE sheets (FILE BINARY with plain sibling names only, MODE1/2352, MODE2/2352, AUDIO, INDEX, PREGAP, POSTGAP; line-numbered errors; 64 KiB cap), the disc as one LBA space of raw 2352-byte sectors over every BIN (PREGAP/POSTGAP read as zeros), LBA/MSF, 2048-byte data reads with sync, mode and Form 2 checks, ISO9660 lookups (any case, either slash, `;1` optional, multi-sector directories, bounds-checked records and extents, depth 8), SYSTEM.CNF (BOOT, TCB, EVENT, STACK; lines without `=` ignored; a NUL or 0x1A byte ends it) and the PS-X EXE header (magic, size within the file and the 2 MB of RAM, aligned pc). `ps1_info <dump.cue>` (`recompilers/ps1/`, host only). `ps1_disc_test` on synthetic discs built in memory (Ridge Racer's one-BIN-per-track layout, a single BIN with INDEX 00, PREGAP and POSTGAP, and broken sheets, sectors, volumes and headers); passes on Linux and aarch64 qemu, builds for Android; an off-by-one sector mutant fails 19 checks. On the owner's Ridge Racer (USA): 14 tracks, 198631 sectors, boot `SCUS-943.00;1` (#81); after `/code-review`: ISO sizes near 4 GiB no longer wrap past the bounds check (a 32-bit mutant fails the new test), multi-extent files are refused, `Disc::open` refuses a hand-made Cue with a track lacking INDEX or FILE, and `ps1_info` reads at most 64 KiB + 1 of the cue sheet and opens BINs with O_NONBLOCK so a FIFO can't hang it | [#96](https://github.com/RuqoomTech/Anqa/pull/96) |
+| 2026-11-25 | PS1 CPU decoder and disassembler `anqa_ps1_cpu` (`runtimes/ps1/cpu/`, #82): `decode()` (constexpr, header-only) covers the R3000A's MIPS I set, COP0 (mfc0, mtc0, rfe) and COP2 (moves, bc2f/bc2t, lwc2/swc2, the 22 GTE commands with sf, mx, v, cv and lm), plus the absent coprocessors by opcode; anything psx-spx doesn't list, and any nonzero must-be-zero field, is `Op::Invalid` (the GTE's documented ignored bits excepted). `disasm()` prints o32 names, hex immediates and absolute targets. `ps1_mips_test` decodes all 4M opcode/rs/rt/funct combinations (every op reachable), 62 encodings that must be refused and every GTE ignored-bit pattern; `ps1_mips_cases` checks `disasm()` on clang-assembled `mips_cases.S` (one case per op at least); an add/addu swap mutant fails it. `ps1_info --disasm N` (its listing is `list_exe` in `recompilers/ps1/exe_listing.cpp`, tested by `ps1_exe_listing_test`). On Ridge Racer (USA): 109056 code words, 19555 don't decode, all data-shaped | [#97](https://github.com/RuqoomTech/Anqa/pull/97) |
 
 ## Next up
 Phase 2 issues in order; see the [milestone](https://github.com/RuqoomTech/Anqa/milestone/3).
-1. [#80](https://github.com/RuqoomTech/Anqa/issues/80) PS1 test toolchain
-2. [#81](https://github.com/RuqoomTech/Anqa/issues/81) Disc and EXE reader, `ps1_info`
-3. [#82](https://github.com/RuqoomTech/Anqa/issues/82) MIPS R3000A decoder
-4. [#83](https://github.com/RuqoomTech/Anqa/issues/83) Runtime skeleton
-5. [#84](https://github.com/RuqoomTech/Anqa/issues/84) Interpreter
-6. [#85](https://github.com/RuqoomTech/Anqa/issues/85) Interrupts, timers, DMA, VBlank
-7. [#86](https://github.com/RuqoomTech/Anqa/issues/86) GPU on Vulkan
-8. [#87](https://github.com/RuqoomTech/Anqa/issues/87) CD-ROM controller
-9. [#88](https://github.com/RuqoomTech/Anqa/issues/88) Pads and memory cards
-10. [#89](https://github.com/RuqoomTech/Anqa/issues/89) GTE
-11. [#90](https://github.com/RuqoomTech/Anqa/issues/90) SPU and CD audio
-12. [#91](https://github.com/RuqoomTech/Anqa/issues/91) Recompiler
-13. [#92](https://github.com/RuqoomTech/Anqa/issues/92) Ridge Racer game pack
-14. [#93](https://github.com/RuqoomTech/Anqa/issues/93) Ridge Racer playable on the phone
+1. [#82](https://github.com/RuqoomTech/Anqa/issues/82) MIPS R3000A decoder
+2. [#83](https://github.com/RuqoomTech/Anqa/issues/83) Runtime skeleton
+3. [#84](https://github.com/RuqoomTech/Anqa/issues/84) Interpreter
+4. [#85](https://github.com/RuqoomTech/Anqa/issues/85) Interrupts, timers, DMA, VBlank
+5. [#86](https://github.com/RuqoomTech/Anqa/issues/86) GPU on Vulkan
+6. [#87](https://github.com/RuqoomTech/Anqa/issues/87) CD-ROM controller
+7. [#88](https://github.com/RuqoomTech/Anqa/issues/88) Pads and memory cards
+8. [#89](https://github.com/RuqoomTech/Anqa/issues/89) GTE
+9. [#90](https://github.com/RuqoomTech/Anqa/issues/90) SPU and CD audio
+10. [#91](https://github.com/RuqoomTech/Anqa/issues/91) Recompiler
+11. [#92](https://github.com/RuqoomTech/Anqa/issues/92) Ridge Racer game pack
+12. [#93](https://github.com/RuqoomTech/Anqa/issues/93) Ridge Racer playable on the phone
 
 Owner, on the S26 Ultra when convenient: the controller check for #45 (steps in the notes) and the #46 checks (progress row margins, Back and Recents from the test runtime).
 
@@ -83,7 +82,8 @@ Owner, on the S26 Ultra when convenient: the controller check for #45 (steps in 
 - Codex review is paused (owner, 2026-11-25: Codex hit its usage limit). PRs merge on green CI plus `/code-review` until the owner turns Codex back on; #94 merged that way.
 - Ridge Racer (USA), from `ps1_info`: 14 tracks, 198631 sectors (44:10:31); track 1 MODE2/2352 has 1566 sectors; tracks 2 to 14 are AUDIO, each with a 2-second INDEX 00 pregap inside its BIN. SYSTEM.CNF is `BOOT = cdrom:SCUS-943.00;1`, TCB 4, EVENT 10, STACK 801FFF00, ended by a 0x1A byte. The EXE is 438272 bytes at LBA 24: load 0x80010000, size 0x6A800, pc 0x80040004, gp 0, no data or bss, stack 0x801FFFF0. The dump is extracted in `game discs test/Ridge Racer (USA)/` (ignored); run `build/linux-debug/recompilers/ps1/ps1_info "game discs test/Ridge Racer (USA)/Ridge Racer (USA).cue"`.
 - The owner's Ridge Racer (USA) dump is in `game discs test/Ridge Racer (USA).zip` (local only, ignored by git, never committed): a CUE with 14 BINs, track 1 data (3,683,232 bytes) and tracks 2 to 14 CD audio. Read it in place; never copy it into the repo or a pack.
-- PS1 work follows ADRs 0010 and 0011: psx-spx and the MIPS R3000 documentation only; no emulator or recompiler code, whatever its license.
+- PS1 work follows ADRs 0010 and 0011: code from psx-spx and the MIPS R3000 documentation; no emulator or recompiler code, whatever its license. Other projects' docs and write-ups are fine for ideas (owner, 2026-11-25; CLAUDE.md), never their code.
+- PS1 decoder (#82): `#include "cpu/mips.h"` for `decode()`, `cpu/disasm.h` for `disasm()`; link `anqa_ps1_cpu`. Add a case to `runtimes/ps1/tests/mips_cases.S` for any decoder change (instructions clang can't assemble go in as `.word` with `# want:`). `ps1_info <cue> --disasm N` lists N instructions from the EXE's pc: that is the game's code, so keep its output local. Ridge Racer's undecodable words are mostly 0xF0-0xFF top bytes and small constants (tables), none clustered on one valid-looking encoding.
 - PS1 test programs (#80): `anqa_ps1_program(<name> SOURCES ...)` in `tools/ps1_testprogs/CMakeLists.txt`, outputs `build/linux-debug/tools/ps1_testprogs/<name>.elf` and `.exe`. Only non-cross Linux Clang builds make them. clang 18 calls MIPS I "experimental" on every compile (no flag silences it): it emits `teq` for division unless `-mno-check-zero-division`, and `mflo` right before `mult` at -O2, so write CPU tests in assembly (`.set noreorder`) and keep multiplies out of C tests; `lint.py` fails the build either way. The assembler itself refuses MIPS II instructions under `-march=mips1`, and can't assemble `rfe`, `cfc2` or `ctc2` at all: those need `.word` and a lint.py change when #85 and #89 use them. lld fills `.text` gaps with a trap word, so `ps1.ld` fills them with 0, and its MIPS `.got` sits inside `.data`.
 - WSL has lld 18.1.3 (installed 2026-11-25 with `wsl -u root`, no password needed). `wsl.exe -- bash -c '...'` goes through the login shell first, which expands `$?` and `${PIPESTATUS}` before the inner bash sees them; put such checks in a script file.
 - The dev machine is Windows with CMake 4.3, Ninja, MSYS2 Clang and Python 3, plus WSL2 Ubuntu 24.04 (Clang 18.1.3, CMake 3.28, Ninja 1.11, Python 3.12, libvulkan-dev; same Clang as CI).

@@ -23,6 +23,8 @@ Progress: docs/PROGRESS.md.
   projects (PSXRecomp, PS2Recomp, RPCS3, PCSX2, xemu, Xenia forks, DuckStation,
   Unleashed Recompiled and other GPL game ports).
   Use hardware docs (psx-spx, ps2tek, xboxdevwiki, PS3 Developer Wiki) instead.
+- Other projects' docs, write-ups and discussions may be read for ideas and insight
+  (owner, 2026-11-25); never read, copy or port their source code.
 - All console code is ours: recompilers, decoders, runtimes, BIOS and kernel
   replacements. No third-party recompilers, decoders or emulator code, whatever
   their license (ADR 0010). xboxrecomp, XenonRecomp and XenosRecomp are not used.
