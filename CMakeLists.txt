@@ -40,6 +40,11 @@ if(NOT CMAKE_CROSSCOMPILING)
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/license_audit -p "test_*.py")
   add_test(NAME license_audit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/license_audit/run.py --root ${CMAKE_SOURCE_DIR})
+  # PS1 game database (ADR 0012): check.py needs Python 3.11 for tomllib.
+  add_test(NAME games_db_tests
+    COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/games_db -p "test_*.py")
+  add_test(NAME games_db
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/games_db/check.py --root ${CMAKE_SOURCE_DIR})
 
   # Our own PS1 test programs (#80): need clang (for its mipsel target), lld and llvm.
   option(ANQA_PS1_TESTPROGS "Build our own PS1 test programs (Linux Clang; needs lld and llvm)" ON)
