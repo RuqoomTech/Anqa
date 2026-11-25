@@ -17,20 +17,28 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
-        <!-- SDLActivity's settings (SDL's android-project): one instance, and the activity
-             handles size, rotation and configuration changes itself instead of restarting. -->
+        <!-- The first screen (#46). Size and rotation changes don't recreate it, so an import
+             keeps going; locale, font and theme changes do, so its strings and direction follow. -->
         <activity
-            android:name=".MainActivity"
-            android:alwaysRetainTaskState="true"
-            android:launchMode="singleInstance"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:preferMinimalPostProcessing="true"
+            android:name=".LauncherActivity"
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- SDLActivity's settings (SDL's android-project): one instance, and the activity
+             handles size, rotation and configuration changes itself instead of restarting.
+             Exported so `adb shell am start -n com.ruqoomtech.anqa/.MainActivity` still works. -->
+        <activity
+            android:name=".MainActivity"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleInstance"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:exported="true" />
     </application>
 
 </manifest>
