@@ -55,6 +55,9 @@ games are correct.
 - [LLD](https://lld.llvm.org/), the LLVM linker: Apache-2.0 WITH LLVM-exception. Build-only
   (links PS1 test programs on a developer machine and in CI); nothing of it ships. Clang is
   already ours under ADR 0006.
+- llvm-objcopy and llvm-objdump, from the same LLVM release as the system clang:
+  Apache-2.0 WITH LLVM-exception. Build-only: objcopy turns a linked test program into a
+  PS-X EXE, objdump feeds the check that the code is valid for the R3000A.
 
 ## Consequences
 - The interpreter is on the critical path, but it's needed three times over: fallback,
