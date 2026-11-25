@@ -8,9 +8,9 @@ the launcher.
 | --- | --- | --- | --- |
 | 1. Launcher | Kotlin, Jetpack Compose | Library, dump import and hash check, catalog, settings, updates, later ads and billing | Ours |
 | 2. Host layer | C++20, Android NDK | Vulkan device, audio, input, files, threads and fibers, saves, timing. C API `phal_*` | Ours, on SDL3 (zlib) |
-| 3. Console runtimes | C/C++ | Kernel or BIOS replacement, GPU to Vulkan, sound chip, disc and I/O. One `.so` per console | Original Xbox: ported from xboxrecomp (MIT parts). Others: ours |
+| 3. Console runtimes | C/C++ | Kernel or BIOS replacement, GPU to Vulkan, sound chip, disc and I/O. One `.so` per console | Ours (ADR 0010). PS1 first: interpreter, hardware, user's BIOS (ADR 0011) |
 | 4. Game packs | Generated C/C++ | Recompiled game code, patches, manifest, controls. One pack per game | Built by our private CI; assets always from the user's dump |
-| 5. Recompilers | C++ | Decode, analyse, emit C; clang builds for arm64 | Xbox 360: XenonRecomp, XenosRecomp (MIT). Xbox: xboxrecomp (MIT). PS1/PS2/PS3: ours |
+| 5. Recompilers | C++ | Decode, analyse, emit C; clang builds for arm64 | Ours for every console (ADR 0010). PS1 first |
 
 ## Runtime plugin interface (stable C ABI)
 
@@ -47,7 +47,11 @@ Same format for every console. Template: `manifests/_template.toml`.
   generated code, never in the host layer.
 - **Threads.** The host offers threads and fibers from day one. bionic has no
   `swapcontext`, so fibers use our own AArch64 context switch.
-- **SIMD.** x86 SSE and PowerPC VMX map to NEON through SIMD Everywhere (MIT).
+- **SIMD.** x86 SSE and PowerPC VMX map to NEON; how (SIMD Everywhere, MIT, or our own) is
+  decided in that console's ADR. PS1 has no SIMD.
+- **Missed code.** A game module covers the code its recompiler found. A jump to anything
+  else runs in the runtime's own interpreter and is logged for the next pack build
+  (ADR 0011). BIOS code always runs in the interpreter and never enters a pack.
 - **Delivery.** Tester builds bundle every runtime and game pack in one APK. The store
   build uses Play Feature Delivery.
 
@@ -60,8 +64,8 @@ anqa/
   launcher/        Kotlin app (Gradle)
   host/            phal_* C API, Vulkan, audio, input, fs, fibers
   runtimes/        xbox/ x360/ ps1/ ps2/ ps3/
-  recompilers/     ps1/ ps2/ ps3/
-  third_party/     submodules: xboxrecomp, XenonRecomp, XenosRecomp, SDL3, SIMDe
+  recompilers/     ps1/ (first), later ps2/ ps3/ x360/ xbox/
+  third_party/     submodules: SDL3 (host layer only; no console code, ADR 0010)
   manifests/       one manifest per supported game (no game data)
   branding/        icon sources and Android icon resources
   testers/         tester agreement, dumping guide, bug template
