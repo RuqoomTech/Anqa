@@ -46,5 +46,5 @@ See the table. Every library that ships is Apache-2.0, which ADR 0001 allows.
 - The launcher has no AndroidX or other library dependencies in Phase 0. The first one
   (Compose, AndroidX, SDL3) needs its own ADR.
 - Apache-2.0 libraries that ship need their license text in the app's open-source notices
-  screen before any public release (Phase 6).
+  screen before the first store release.
 - CI actions are pinned to a full commit SHA, so a moved tag cannot change what runs.

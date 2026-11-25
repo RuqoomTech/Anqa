@@ -1,8 +1,9 @@
 # Anqa
 
-Closed-source, ad-supported Android app. Runs console games (original Xbox,
-Xbox 360, PS1, PS2, PS3) natively via static recompilation. Recompiled game
-code ships in game packs; every user supplies their own dump for all game assets.
+Closed-source, ad-supported Android app. Runs console games natively via static
+recompilation: PS1 first (Ridge Racer), later PS2, PS3, Xbox 360 and original
+Xbox. Recompiled game code ships in game packs; every user supplies their own dump
+for all game assets.
 
 Full plan: docs/PLAN.md. Architecture: docs/architecture.md. Decisions: docs/decisions/.
 Progress: docs/PROGRESS.md.
@@ -22,10 +23,12 @@ Progress: docs/PROGRESS.md.
   projects (PSXRecomp, PS2Recomp, RPCS3, PCSX2, xemu, Xenia forks, DuckStation,
   Unleashed Recompiled and other GPL game ports).
   Use hardware docs (psx-spx, ps2tek, xboxdevwiki, PS3 Developer Wiki) instead.
-- Allowed third-party code: MIT, BSD, zlib, Apache-2.0 only. New dependency =
-  new ADR in docs/decisions/ with its license, before the code lands.
-- In third_party/xboxrecomp, the files under src/apu/ and src/nv2a/nv2a_regs.h
-  are LGPL-2.1. Never build, link or copy them. We write our own replacements.
+- All console code is ours: recompilers, decoders, runtimes, BIOS and kernel
+  replacements. No third-party recompilers, decoders or emulator code, whatever
+  their license (ADR 0010). xboxrecomp, XenonRecomp and XenosRecomp are not used.
+- Allowed third-party code elsewhere (host layer, build, tests): MIT, BSD, zlib,
+  Apache-2.0 only. New dependency = new ADR in docs/decisions/ with its license,
+  before the code lands.
 - Never commit disc images, BIOS, firmware or game assets. Generated game code
   lives only in games-private/ (its own private repo, never public).
 - Game packs contain code, patches and manifests only. Never put game assets in a pack.

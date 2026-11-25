@@ -1,6 +1,6 @@
 # Anqa — Work Plan
 
-As of 18 Nov 2026. Live copy: Claude doc "Anqa (عنقاء) — Claude Code Work Plan".
+As of 25 Nov 2026 (PS1 first, ADR 0010). Live copy: Claude doc "Anqa (عنقاء) — Claude Code Work Plan".
 
 ## Decisions
 
@@ -9,10 +9,11 @@ As of 18 Nov 2026. Live copy: Claude doc "Anqa (عنقاء) — Claude Code Work
 | Name | Anqa (عنقاء), the Arabic phoenix. Tagline: "The phoenix for your games" |
 | Icon | Concept A, the rising wing: three flame feathers on a gold base, navy background (`branding/`) |
 | Business model | Free, closed source, ads outside gameplay, paid ad removal (with the store release) |
-| Consoles | Original Xbox, Xbox 360, PS1, PS2, PS3 |
+| Consoles | PS1 first. Later PS2, PS3, Xbox 360 and original Xbox, in an order decided after PS1 ships. Windows games are a long-term idea |
 | Test device | Galaxy S26 Ultra (Snapdragon 8 Elite Gen 5, Adreno 840). Add a mid-range phone before release |
 | Repo | Private GitHub monorepo. Main project, worked on near full time |
-| First games | Burnout 3: Takedown (owned), then Halo: Combat Evolved as an internal stress test. Halo stays out of the public catalog |
+| First games | Ridge Racer (NTSC-U, owned) |
+| Console code | All ours: recompilers, decoders, runtimes, BIOS replacements. No third-party recompilers, decoders or emulator code (ADR 0010) |
 | Delivery | Recompiled game code ships in game packs; users only supply their dump. No store release for now: testers get a direct APK with every runtime and pack bundled. Play Feature Delivery comes with the later store release |
 | Tester updates | In-app update check against our server. Removed in the store build |
 | Crash reporting | Sentry with native crash capture, plus a local log export |
@@ -27,12 +28,11 @@ Ads plus paid ad removal is commercial use, and closed source rules out GPL in t
 
 | Console | CPU | Existing tool | License | Decision |
 | --- | --- | --- | --- | --- |
-| Original Xbox | x86 (Pentium III) | [xboxrecomp](https://github.com/apexJCL/xboxrecomp) | MIT, except `src/apu/` and `src/nv2a/nv2a_regs.h` (LGPL-2.1, from xemu) | Use the MIT parts; write our own replacements for the LGPL files |
-| Xbox 360 | PowerPC (Xenon) | [XenonRecomp](https://github.com/hedge-dev/XenonRecomp), XenosRecomp | MIT | Use both; we write the runtime |
-| Xbox 360 | PowerPC (Xenon) | [ReXGlue](https://github.com/rexglue/rexglue-sdk) | Not confirmed | Don't use until its LICENSE file is checked |
 | PS1 | MIPS R3000A | [PSXRecomp](https://github.com/mstan/psxrecomp) | PolyForm Noncommercial | Can't use; write our own |
 | PS2 | MIPS R5900 + VU0/VU1 | [PS2Recomp](https://github.com/ran-j/PS2Recomp) | GPL-3.0 | Can't use; write our own |
-| PS3 | Cell (PPU + SPUs) | RPCS3-based forks | GPL-2.0 | Can't use; write our own, last |
+| PS3 | Cell (PPU + SPUs) | RPCS3-based forks | GPL-2.0 | Can't use; write our own |
+| Xbox 360 | PowerPC (Xenon) | [XenonRecomp](https://github.com/hedge-dev/XenonRecomp), XenosRecomp | MIT | Not used (ADR 0010); write our own |
+| Original Xbox | x86 (Pentium III) | [xboxrecomp](https://github.com/apexJCL/xboxrecomp) | MIT, with LGPL-2.1 files | Not used (ADR 0010); write our own |
 
 Rules: clean room (no copying from GPL, LGPL or PolyForm code); an ADR per dependency;
 game code ships, game data never does; no BIOS or firmware shipped; no Sony or Microsoft
@@ -44,15 +44,16 @@ branding. Get legal advice before any public release.
 | --- | --- |
 | 0. Foundation | 1 week |
 | 1. Host layer and launcher shell | 3 to 5 weeks |
-| 2. Original Xbox, Burnout 3 | 2 to 4 months |
+| 2. PS1, our own, Ridge Racer | 4 to 6 months |
 | 3. Launcher product features | 4 to 6 weeks |
 | 3b. Game packs and one-tap setup | 3 to 5 weeks |
-| 4. PS1, our own | 3 to 5 months |
-| 5. Xbox 360 | 4 to 8 months |
-| 6. First store release | 2 to 3 months |
-| 7 and 8. PS2 and PS3 | Open-ended research |
+| Later: first store release | 2 to 3 months |
+| Later: Xbox 360, our own | 8 to 14 months |
+| Later: original Xbox, our own | 6 to 12 months |
+| Later: PS2 and PS3 | Open-ended research |
 
-First friend plays Burnout 3 on their phone at the end of Phase 3b, roughly 5 to 8 months in.
+First friend plays Ridge Racer on their phone at the end of Phase 3b, roughly 6 to 9 months
+after Phase 1 (done 2026-11-25 except the #45 controller check).
 Review after Phase 1.
 
 ## Phase 0: Foundation
@@ -93,33 +94,38 @@ the fiber switch in AArch64 assembly with tests. Plan first.
 Done when the test plugin runs on the S26 Ultra at a steady 60 fps with controller, touch
 and audio working, and the same plugin runs on the Linux host build.
 
-## Phase 2: Original Xbox, the first real game
+## Phase 2: PS1, our own recompiler and runtime
 
-Targets: Burnout 3: Takedown first (the only game that completes a full xboxrecomp pass
-today). Halo: Combat Evolved second, as an internal stress test for the Vulkan GPU path.
+Target: Ridge Racer (NTSC-U). Design in ADR 0011: game packs, our own MIPS interpreter as
+the fallback and reference, the user's BIOS run in the interpreter, our own tests.
 
-- [ ] Build xboxrecomp and Burnout 3 on PC following its README; record golden frames
-- [ ] ADR: replace the LGPL files with our own, written from xboxdevwiki
-- [ ] Port the kernel layer from Win32 to `phal_*`
-- [ ] Replace D3D8-to-D3D11 with D3D8-to-Vulkan through the host
-- [ ] DirectSound to `phal` audio, XInput to `phal` input, Media Foundation FMV to Android MediaCodec
-- [ ] Build the generated C for arm64: x87 and SSE behaviour through SIMD Everywhere, with floating-point edge-case tests
-- [ ] Wrap the runtime as `runtimes/xbox` behind `rt_plugin`
+- [ ] Test toolchain: our own PS1 test programs built with clang (`mipsel`) and lld
+- [ ] Disc and executable reader: CUE with several BINs, ISO9660, `SYSTEM.CNF`, PS-X EXE; `ps1_info` tool
+- [ ] MIPS R3000A decoder, COP0 and GTE instructions included
+- [ ] Runtime skeleton: `rt_plugin`, memory map and mirrors, the user's BIOS from the imports root
+- [ ] Interpreter: every CPU instruction, delay slots, exceptions, COP0
+- [ ] Interrupts, timers, DMA and VBlank; the BIOS runs to its first GPU command
+- [ ] GPU on Vulkan: VRAM, primitives, textures and CLUTs, display. The BIOS boot screen shows
+- [ ] CD-ROM controller. The BIOS boots Ridge Racer in the interpreter
+- [ ] Pads and memory cards
+- [ ] GTE
+- [ ] SPU and CD audio
+- [ ] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter
+- [ ] Ridge Racer game pack (built in games-private): boot, menu, race
+- [ ] Later in the phase or after: our own BIOS replacement, MDEC, XA
 
 Prompt:
 ```
-Read third_party/xboxrecomp and list every Win32, D3D11, Media Foundation and XInput
-dependency in its runtime, grouped by component. Propose a port plan to phal_* and Vulkan.
-List the LGPL files and what our replacements need from xboxdevwiki. Don't copy any LGPL
-code. Plan only.
+Read docs/decisions/0010 and 0011. Using only psx-spx and the MIPS R3000 documentation,
+plan the next Phase 2 issue: files to touch and tests to add. Don't look at or copy
+PSXRecomp, DuckStation or any other emulator or recompiler. Plan first.
 ```
 
-Done when Burnout 3 reaches gameplay on the phone and its first 600 frames match the PC
-golden frames within the agreed threshold.
+Done when Ridge Racer is playable start to finish on the S26 Ultra.
 
 ## Phase 3: Launcher product features
 
-- [ ] Dump import for XISO, ISO and CUE/BIN; CHD later through a permissive library
+- [ ] Dump import for CUE/BIN (PS1 first), then ISO and XISO for later consoles; CHD later through a permissive library
 - [ ] SHA-256 check against manifests, with a clear message for unsupported releases
 - [ ] Catalog screen with controller navigation, cover art and per-game settings
 - [ ] Save states, memory cards and save backup
@@ -156,44 +162,14 @@ manifests/ for arm64 and packages module plus manifest plus patches, with no dis
 Then the launcher's one-tap flow: pick dump, verify hash, extract assets, launch. Plan first.
 ```
 
-Done when a friend with their own Burnout 3 disc installs the tester APK, picks their
+Done when a friend with their own Ridge Racer disc installs the tester APK, picks their
 dump and is playing within a few minutes, with no technical steps.
 
-## Phase 4: PS1, our own recompiler and runtime
+## Later phases (order decided after PS1 ships)
 
-- [ ] Recompiler: executables and overlays, MIPS R3000A decoding with rabbitizer (MIT), function discovery, branch and load delay slots, C output
-- [ ] Runtime: memory map, interrupts, timers, DMA, GPU to Vulkan, GTE, SPU, CD-ROM with XA, MDEC, pads, memory cards
-- [ ] Our own high-level BIOS replacement, with optional import of the user's BIOS dump
-- [ ] CPU and GPU test programs whose licenses allow use, run in CI
+All of these are our own code (ADR 0010). Each starts with a plan-only issue and an ADR.
 
-Prompt:
-```
-Using only psx-spx documentation and rabbitizer, design recompilers/ps1: input PS-X EXE
-plus overlays, output C functions that use a guest-state struct. Cover delay slots, jump
-tables and self-modifying code. Don't look at or copy PSXRecomp. Plan only, with a test
-strategy.
-```
-
-Done when one PS1 game you own is playable start to finish on the phone.
-
-## Phase 5: Xbox 360
-
-- [ ] XenonRecomp on a game you own; arm64 build through SIMD Everywhere
-- [ ] Our runtime: kernel export replacements, memory, six hardware threads, STFS and XISO, XAudio2, input
-- [ ] Shaders: XenosRecomp output (HLSL) compiled to SPIR-V; compiler license in an ADR
-- [ ] Xenos command processing and EDRAM resolves to Vulkan
-
-Prompt:
-```
-Read third_party/XenonRecomp and XenosRecomp. List everything a game's output expects
-the runtime to provide: kernel imports, memory layout, threading, shader pipeline.
-Propose runtimes/x360 on phal_*. Don't use code from Xenia forks or GPL game ports.
-Plan only.
-```
-
-Done when one game you own reaches gameplay on the S26 Ultra.
-
-## Phase 6: First store release
+### First store release
 
 - [ ] Legal review
 - [ ] Ads SDK plus Play Billing for ad removal; ads never during gameplay
@@ -204,23 +180,41 @@ Done when one game you own reaches gameplay on the S26 Ultra.
 Done when legal review is complete and a fresh store install runs a game from the user's
 dump in one tap.
 
-## Phase 7: PS2, our own
+### Xbox 360, our own
+
+- [ ] PowerPC (Xenon) recompiler with VMX, reusing the PS1 recompiler's analysis and C output
+- [ ] Runtime: kernel export replacements, memory, six hardware threads, STFS and XISO, XAudio2, input
+- [ ] Our own Xenos shader translator to SPIR-V
+- [ ] Xenos command processing and EDRAM resolves to Vulkan
+
+Done when one game you own reaches gameplay on the S26 Ultra.
+
+### Original Xbox, our own
+
+- [ ] x86 (Pentium III) recompiler: XBE loader, decoder from Intel's manuals, x87 and SSE
+- [ ] Runtime: kernel exports from xboxdevwiki, the game's statically linked libraries, NV2A to Vulkan, audio, input
+- [ ] Candidate games: Burnout 3: Takedown, then Halo: Combat Evolved as an internal stress test (never in the public catalog)
+
+### PS2, our own
 
 - [ ] Emotion Engine recompiler (R5900 with 128-bit MMI), reusing the PS1 MIPS decoder where it fits
 - [ ] VU0 and VU1 microcode recompiler
 - [ ] GS to Vulkan, IOP, SPU2, IPU
 
-## Phase 8: PS3, our own (research)
+### PS3, our own (research)
 
-- [ ] PPU recompiler; study the MIT XenonRecomp design first (also PowerPC with VMX)
+- [ ] PPU recompiler, sharing the Xbox 360 PowerPC work
 - [ ] SPU recompiler with real threads
 - [ ] RSX to Vulkan, LV2 kernel replacement, firmware modules from the user's own firmware install
 
+### Windows games (idea only)
+
+Running PC games directly is a long-term idea, not planned.
+
 ## Open decisions
 
-- [ ] Hash your Burnout 3 and Halo CE discs (`tools/hash_dump.py`)
+- [ ] Hash your Ridge Racer (USA) dump (`tools/hash_dump.py`) and dump your PS1 BIOS (note the console model)
 - [ ] A mid-range Snapdragon phone for the device matrix
-- [ ] ReXGlue: read its LICENSE file
 - [ ] Graphics fallback: Vulkan only, or OpenGL ES for low-end phones on PS1
 - [ ] Public launch titles: no existing free port, lower legal exposure
 - [ ] Trademark, domain and Play Store checks for "Anqa"
