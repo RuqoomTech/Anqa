@@ -1,19 +1,22 @@
-// The Android app's native entry (#40, #41, #42): SDL's Java side (SDLActivity) loads
-// libSDL3.so and then libanqa_host.so, and runs SDL_main on its own thread. It runs the test
-// runtime packaged next to this library (libanqa_runtime_test.so) with the same runner as the
-// Linux anqa_run: the host's Vulkan window, audio and input, until Android ends the app. Logs
-// go to logcat, tag "anqa", including the validation layer's errors in debug builds.
+// The Android app's native entry (#40, #41, #42, #83): SDL's Java side (SDLActivity) loads
+// libSDL3.so and then libanqa_host.so, and runs SDL_main on its own thread. It runs a runtime
+// packaged next to this library (libanqa_runtime_test.so, or libanqa_runtime_ps1.so when
+// MainActivity is started with `--es runtime ps1`) with the same runner as the Linux
+// anqa_run: the host's Vulkan window, audio and input, until Android ends the app. Logs go
+// to logcat, tag "anqa", including the validation layer's errors in debug builds.
 #include "anqa_host.h"
 #include "run.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <string>
 
 #include <dlfcn.h>
 #include <jni.h>
+#include <sys/stat.h>
 
 namespace {
 
@@ -36,7 +39,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_ruqoomtech_anqa_TouchOverlay_nativeBu
     anqa_host_input_touch(static_cast<uint32_t>(buttons));
 }
 
-int main(int, char**) {
+int main(int argc, char** argv) {
     char line[512];
     const int v = SDL_GetVersion();
     std::snprintf(line, sizeof line, "app: SDL %d.%d.%d", SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v),
@@ -47,9 +50,24 @@ int main(int, char**) {
         log(PHAL_LOG_ERROR, "app: can't find the app's library directory (dladdr)");
         return 1;
     }
+    // The runtime MainActivity was started with (#83; SDL puts "app_process" in argv[0]): only
+    // those packaged with the app.
+    const std::string runtime = argc > 1 ? argv[1] : "test";
+    if (runtime != "test" && runtime != "ps1") {
+        std::snprintf(line, sizeof line, "app: no runtime named \"%.64s\" (test or ps1)", runtime.c_str());
+        log(PHAL_LOG_ERROR, line);
+        return 1;
+    }
     // The window size only matters on desktops: SDL's Android windows always fill the screen.
     anqa_run::Options o;
-    o.plugin = dir + "libanqa_runtime_test.so";
+    o.plugin = dir + "libanqa_runtime_" + runtime + ".so";
+    // The launcher copies the user's imports here (LauncherActivity, #46).
+    const char* files = SDL_GetAndroidInternalStoragePath();
+    if (files) {
+        o.imports = std::string(files) + "/imports";
+        if (mkdir(o.imports.c_str(), 0700) != 0 && errno != EEXIST) o.imports.clear();
+    }
+    if (o.imports.empty()) log(PHAL_LOG_WARN, "app: no imports directory; runtimes see no imports");
     uint64_t frames = 0;
     const int code = anqa_run::run(o, &frames);
     std::snprintf(line, sizeof line, "app: exit %d after %llu frames", code, static_cast<unsigned long long>(frames));

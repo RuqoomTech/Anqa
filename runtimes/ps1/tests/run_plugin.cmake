@@ -1,0 +1,38 @@
+# The PS1 runtime through the plugin loader and anqa_run (#83):
+#   cmake -DANQA_RUN=<anqa_run> -DPLUGIN=<libanqa_runtime_ps1.so> -DWORK=<dir> -P run_plugin.cmake
+# Three imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one
+# of the wrong size, and none. Skipped without a Vulkan device unless ANQA_REQUIRE_VULKAN=1.
+cmake_minimum_required(VERSION 3.16)
+
+file(REMOVE_RECURSE ${WORK})
+file(MAKE_DIRECTORY ${WORK}/good ${WORK}/short ${WORK}/none)
+string(REPEAT "A" 524288 bios)
+file(WRITE ${WORK}/good/ps1-bios.bin "${bios}")
+string(REPEAT "A" 1000 bios)
+file(WRITE ${WORK}/short/ps1-bios.bin "${bios}")
+
+# Runs two frames on the imports root `dir`; fails unless the exit code is `want` and the
+# output has `text`.
+function(check dir want text)
+  execute_process(COMMAND ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${PLUGIN}
+    RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE out)
+  string(FIND "${out}" "libanqa_runtime_ps1.so: platform ps1, ABI v1" loaded)
+  if(loaded EQUAL -1)
+    message(FATAL_ERROR "${dir}: the loader didn't report the ps1 plugin:\n${out}")
+  endif()
+  if(code EQUAL 4)  # video can't start
+    if("$ENV{ANQA_REQUIRE_VULKAN}" STREQUAL "1")
+      message(FATAL_ERROR "${dir}: no Vulkan device:\n${out}")
+    endif()
+    message("ps1 plugin test: skipped (no Vulkan device)")
+    return()
+  endif()
+  string(FIND "${out}" "${text}" found)
+  if(NOT code EQUAL want OR found EQUAL -1)
+    message(FATAL_ERROR "${dir}: exit ${code} (want ${want}), looking for \"${text}\" in:\n${out}")
+  endif()
+endfunction()
+
+check(good 0 "ps1: BIOS loaded from ps1-bios.bin")
+check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
+check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")
