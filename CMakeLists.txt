@@ -28,6 +28,10 @@ add_subdirectory(third_party/SDL)
 
 add_subdirectory(host)
 add_subdirectory(runtimes/test)
+add_subdirectory(runtimes/ps1)
+if(NOT ANDROID)
+  add_subdirectory(recompilers/ps1)  # host tools
+endif()
 
 # Host-side tool checks (ADR 0001). Not run for cross builds.
 if(NOT CMAKE_CROSSCOMPILING)
