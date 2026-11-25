@@ -33,7 +33,8 @@ object ImportCopy {
     // Copies `input` into `dir` under `displayName`'s safe name, `name (1).ext` and so on if
     // taken; never overwrites. `size` is -1 when unknown. `onProgress` gets the bytes copied so
     // far after each chunk. Throws NotEnoughSpace before writing anything, Cancelled once
-    // `cancel` is set; on any failure the temp file is gone.
+    // `cancel` is set, IOException if a known size doesn't match the stream; on any failure the
+    // temp file is gone.
     fun copy(
         dir: File, displayName: String?, size: Long, input: InputStream, cancel: AtomicBoolean,
         freeBytes: Long, onProgress: (Long) -> Unit,
@@ -54,6 +55,8 @@ object ImportCopy {
                     copied += n
                     onProgress(copied)
                 }
+                // A stream that ends early (the source cut short) is a failed import, not a short file.
+                if (size >= 0 && copied != size) throw IOException("got $copied of $size bytes")
                 out.fd.sync()
             }
             if (cancel.get()) throw Cancelled()  // set during the last read or the sync

@@ -101,6 +101,17 @@ class ImportCopyTest {
     }
 
     @Test
+    fun streamShorterOrLongerThanSizeFails() {
+        for (actual in listOf(500, 1500)) {
+            val e = assertThrows(IOException::class.java) {
+                ImportCopy.copy(dir, "game.iso", 1000, ByteArrayInputStream(bytes(actual)), AtomicBoolean(false), Long.MAX_VALUE) {}
+            }
+            assertEquals("got $actual of 1000 bytes", e.message)
+            assertEquals(emptyList<String>(), names())
+        }
+    }
+
+    @Test
     fun notEnoughSpaceFailsBeforeWriting() {
         val e = assertThrows(ImportCopy.NotEnoughSpace::class.java) {
             ImportCopy.copy(dir, "game.iso", 1000, unreadable, AtomicBoolean(false), 999) {}
