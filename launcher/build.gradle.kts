@@ -22,9 +22,9 @@ android {
         }
         externalNativeBuild {
             cmake {
-                // The app's library (it pulls in libSDL3.so) and the test runtime it runs (#42).
+                // The app's library (it pulls in libSDL3.so) and the runtimes it runs (#42, #83).
                 // The host tests build from the android-arm64 CMake preset instead.
-                targets += listOf("anqa_app", "anqa_runtime_test")
+                targets += listOf("anqa_app", "anqa_runtime_test", "anqa_runtime_ps1")
             }
         }
     }

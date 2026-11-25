@@ -16,12 +16,13 @@ namespace anqa_run {
 
 const char kUsage[] =
     "usage: anqa_run [--headless] [--frames N] [--size WxH] [--module PATH] [--golden FILE]\n"
-    "                <plugin.so>\n"
+    "                [--imports DIR] <plugin.so>\n"
     "  --headless     no window: Vulkan without presenting, no sound, no keyboard\n"
     "  --frames N     stop after N frames (N >= 1); by default, run until the game or you quit\n"
     "  --size WxH     window size, 1 to 16384 each (default 1280x720)\n"
     "  --module PATH  the game module passed to the runtime's load\n"
     "  --golden FILE  print the last frame's hash; on lavapipe, compare it with FILE\n"
+    "  --imports DIR  the imports root, where the runtime reads the user's dumps\n"
     "exit: 0 done, 2 usage, 3 bad plugin, 4 video failed to start, 5 plugin error,\n"
     "      6 golden hash differs (or no frame, or FILE unreadable)\n";
 
@@ -207,7 +208,8 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
             return true;
         } else if (arg == "--headless") {
             out->headless = true;
-        } else if (arg == "--frames" || arg == "--size" || arg == "--module" || arg == "--golden") {
+        } else if (arg == "--frames" || arg == "--size" || arg == "--module" || arg == "--golden" ||
+                   arg == "--imports") {
             if (!has_value) {
                 *error = arg + " needs a value";
                 return false;
@@ -230,7 +232,7 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
                     *error = arg + ": empty path";
                     return false;
                 }
-                (arg == "--module" ? out->module : out->golden) = value;
+                (arg == "--module" ? out->module : arg == "--golden" ? out->golden : out->imports) = value;
             }
         } else if (arg.size() > 1 && arg[0] == '-') {
             *error = "unknown option " + arg;
@@ -259,6 +261,19 @@ int run(const Options& o, uint64_t* frames_run) {
         return kExitPlugin;
     }
     const rt_plugin* rt = anqa_plugin_get(plugin);
+    if (!o.imports.empty()) {
+        r = anqa_host_set_root(PHAL_ROOT_IMPORTS, o.imports.c_str());
+        if (r != PHAL_OK) {
+            fail("--imports", r);
+            anqa_plugin_close(plugin);
+            return kExitUsage;
+        }
+    }
+    // Unset again on every return, after the plugin is done with it.
+    struct UnsetImports {
+        bool set;
+        ~UnsetImports() { if (set) anqa_host_set_root(PHAL_ROOT_IMPORTS, nullptr); }
+    } unset_imports{!o.imports.empty()};
 
     // Headless means no sound too, unless the caller picked a driver.
     if (o.headless) setenv("SDL_AUDIO_DRIVER", "dummy", 0);
