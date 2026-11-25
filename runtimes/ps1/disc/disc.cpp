@@ -18,6 +18,13 @@ std::optional<uint32_t> msf_to_lba(Msf msf) {
 }
 
 std::unique_ptr<Disc> Disc::open(const Cue& cue, const Opener& open, std::string* err) {
+    // parse_cue guarantees these; a Cue built some other way is checked here.
+    for (const CueTrack& t : cue.tracks) {
+        if (t.indexes.empty() || t.file >= cue.files.size()) {
+            *err = "track " + std::to_string(t.number) + " has no INDEX or no FILE";
+            return nullptr;
+        }
+    }
     auto disc = std::unique_ptr<Disc>(new Disc());
     uint32_t cursor = 0;
     auto emit = [&](uint32_t count, int file, uint32_t first) {

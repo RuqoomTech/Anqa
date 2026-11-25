@@ -10,7 +10,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -64,16 +63,19 @@ int main(int argc, char** argv) {
     const fs::path cue_path = argv[1];
     std::ifstream in(cue_path, std::ios::binary);
     if (!in) return fail(cue_path.string() + ": can't open");
-    std::stringstream text;
-    text << in.rdbuf();
+    // At most one byte over parse_cue's 64 KiB limit, so a BIN passed by mistake isn't read whole.
+    std::string text(64 * 1024 + 1, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<size_t>(in.gcount()));
 
     std::string err;
-    const auto cue = parse_cue(text.str(), &err);
+    const auto cue = parse_cue(text, &err);
     if (!cue) return fail(cue_path.filename().string() + ": " + err);
     const fs::path dir = cue_path.parent_path();
     const Opener open = [&](const std::string& name, std::string* e) -> std::unique_ptr<Source> {
         const fs::path p = dir / name;
-        const int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
+        // O_NONBLOCK: a FIFO would block open() before the regular-file check below.
+        const int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         struct stat st {};
         if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
             *e = name + ": " + (fd < 0 ? std::strerror(errno) : "not a regular file");

@@ -421,6 +421,13 @@ void test_bad_discs() {
     files.bytes["x.bin"] = Bytes(kRawSectorBytes * 5, 0);
     CHECK(!Disc::open(*late, files.opener(), &err));
     CHECK_EQ(err, std::string("x.bin: track 1 has no sectors after its last INDEX"));
+    Cue hand_made = *cue;  // not from parse_cue: a track with no INDEX
+    hand_made.tracks[0].indexes.clear();
+    CHECK(!Disc::open(hand_made, files.opener(), &err));
+    CHECK_EQ(err, std::string("track 1 has no INDEX or no FILE"));
+    hand_made = *cue;
+    hand_made.tracks[0].file = 3;
+    CHECK(!Disc::open(hand_made, files.opener(), &err));
 
     // Sector checks: no sync, Form 2, a bad mode byte; Mode 1 data reads.
     uint8_t user[kDataBytes];
@@ -480,6 +487,12 @@ void test_bad_iso() {
     // An entry pointing past the end of the disc.
     CHECK_EQ(iso_error([](IsoBuilder& i) { put32(&i.sectors[20][34 * 2 + 2], 39); }, "SUB/BIG.BIN"),
              std::string("SUB/BIG.BIN points outside the disc"));
+    // A size near 4 GiB must not wrap to a few sectors.
+    CHECK_EQ(iso_error([](IsoBuilder& i) { put32(&i.sectors[20][34 * 2 + 10], 0xFFFFFFFF); }, "SUB/BIG.BIN"),
+             std::string("SUB/BIG.BIN points outside the disc"));
+    // A file split over several records.
+    CHECK_EQ(iso_error([](IsoBuilder& i) { i.sectors[20][34 * 2 + 25] |= 0x80; }, "SUB/BIG.BIN"),
+             std::string("SUB/BIG.BIN is stored in several extents (not supported)"));
     // A root directory claiming 2 MiB.
     CHECK_EQ(iso_error([](IsoBuilder& i) { put32(&i.sectors[16][156 + 10], 2u << 20); }, "X"),
              std::string("ISO9660: bad root directory record"));

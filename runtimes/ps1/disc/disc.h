@@ -47,7 +47,8 @@ struct Track {
 
 class Disc {
 public:
-    // Opens every FILE through `open`. Each must be a whole number of raw sectors.
+    // Opens every FILE through `open`. Each must be a whole number of raw sectors. The Cue
+    // should come from parse_cue; a track without indexes or a FILE is refused.
     static std::unique_ptr<Disc> open(const Cue& cue, const Opener& open, std::string* err);
 
     const std::vector<Track>& tracks() const { return tracks_; }
