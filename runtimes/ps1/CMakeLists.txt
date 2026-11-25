@@ -47,9 +47,13 @@ set_target_properties(anqa_runtime_ps1 PROPERTIES CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)  # only rt_get_plugin (RT_EXPORT)
 
 if(NOT ANDROID)  # anqa_run is Linux only
+  # ctest adds the cross build's emulator (qemu) only to a target command, so the script gets
+  # it too, joined with "|" so the list stays one argument.
+  string(REPLACE ";" "|" _emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")
   add_test(NAME ps1_runtime_plugin
     COMMAND ${CMAKE_COMMAND} -DANQA_RUN=$<TARGET_FILE:anqa_run> -DPLUGIN=$<TARGET_FILE:anqa_runtime_ps1>
-      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/plugin_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_plugin.cmake)
+      -DEMULATOR=${_emulator} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/plugin_test
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_plugin.cmake)
   set_tests_properties(ps1_runtime_plugin PROPERTIES TIMEOUT 120
     SKIP_REGULAR_EXPRESSION "ps1 plugin test: skipped" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
 endif()

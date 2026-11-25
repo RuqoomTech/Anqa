@@ -1,5 +1,7 @@
 # The PS1 runtime through the plugin loader and anqa_run (#83):
-#   cmake -DANQA_RUN=<anqa_run> -DPLUGIN=<libanqa_runtime_ps1.so> -DWORK=<dir> -P run_plugin.cmake
+#   cmake -DANQA_RUN=<anqa_run> -DPLUGIN=<libanqa_runtime_ps1.so> -DWORK=<dir>
+#         [-DEMULATOR=<command|args>] -P run_plugin.cmake
+# EMULATOR runs a cross-built anqa_run (qemu), its arguments separated by "|".
 # Three imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one
 # of the wrong size, and none. Skipped without a Vulkan device unless ANQA_REQUIRE_VULKAN=1.
 cmake_minimum_required(VERSION 3.16)
@@ -14,7 +16,8 @@ file(WRITE ${WORK}/short/ps1-bios.bin "${bios}")
 # Runs two frames on the imports root `dir`; fails unless the exit code is `want` and the
 # output has `text`.
 function(check dir want text)
-  execute_process(COMMAND ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${PLUGIN}
+  string(REPLACE "|" ";" emulator "${EMULATOR}")
+  execute_process(COMMAND ${emulator} ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${PLUGIN}
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE out)
   string(FIND "${out}" "libanqa_runtime_ps1.so: platform ps1, ABI v1" loaded)
   if(loaded EQUAL -1)
