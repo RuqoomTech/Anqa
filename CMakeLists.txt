@@ -36,4 +36,9 @@ if(NOT CMAKE_CROSSCOMPILING)
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/license_audit -p "test_*.py")
   add_test(NAME license_audit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/license_audit/run.py --root ${CMAKE_SOURCE_DIR})
+
+  # Our own PS1 test programs (#80): need clang (for its mipsel target) and lld.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    add_subdirectory(tools/ps1_testprogs)
+  endif()
 endif()
