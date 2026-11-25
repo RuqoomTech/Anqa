@@ -1,0 +1,62 @@
+# Our own PS1 test programs (#80, ADR 0011): clang for mipsel, linked with lld, checked for
+# the R3000A by lint.py, then turned into a PS-X EXE by llvm-objcopy. Host builds only.
+
+set(_hint "install them with: sudo apt-get install lld llvm, or configure with -DANQA_PS1_TESTPROGS=OFF")
+find_program(ANQA_LD_LLD NAMES ld.lld ld.lld-18)
+find_program(ANQA_LLVM_OBJCOPY NAMES llvm-objcopy llvm-objcopy-18)
+find_program(ANQA_LLVM_OBJDUMP NAMES llvm-objdump llvm-objdump-18)
+foreach(tool ANQA_LD_LLD ANQA_LLVM_OBJCOPY ANQA_LLVM_OBJDUMP)
+  if(NOT ${tool})
+    message(FATAL_ERROR "PS1 test programs need ld.lld, llvm-objcopy and llvm-objdump; ${_hint}")
+  endif()
+endforeach()
+
+# MIPS I for the R3000A. -mno-check-zero-division: clang's divide check is `teq`, a MIPS II
+# trap the R3000A doesn't have. Every build prints clang's "MIPS-I support is experimental",
+# which has no flag to silence it; lint.py is the check that matters.
+set(ANQA_PS1_CFLAGS
+  --target=mipsel-none-elf -march=mips1 -mabi=32 -msoft-float -mno-abicalls -fno-pic -G0
+  -mno-check-zero-division -ffreestanding -fno-builtin -nostdlib -O2 -g -Wall -Werror)
+
+set(_dir ${CMAKE_CURRENT_SOURCE_DIR})
+set(ANQA_PS1_EXES "")
+
+# anqa_ps1_program(<name> SOURCES <.c or .S files>): builds <name>.elf and <name>.exe.
+function(anqa_ps1_program name)
+  cmake_parse_arguments(P "" "" "SOURCES" ${ARGN})
+  set(objs "")
+  foreach(src ${_dir}/crt0.S ${P_SOURCES})
+    # Named after the path under this directory, so programs/a/x.c and programs/b/x.c differ.
+    file(RELATIVE_PATH base ${_dir} ${src})
+    string(REPLACE "/" "_" base ${base})
+    set(obj ${CMAKE_CURRENT_BINARY_DIR}/${name}/${base}.o)
+    add_custom_command(OUTPUT ${obj}
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}
+      COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -MD -MF ${obj}.d -c ${src} -o ${obj}
+      DEPENDS ${src}
+      DEPFILE ${obj}.d
+      COMMENT "PS1 ${name}: ${base}" VERBATIM)
+    list(APPEND objs ${obj})
+  endforeach()
+  set(elf ${CMAKE_CURRENT_BINARY_DIR}/${name}.elf)
+  set(exe ${CMAKE_CURRENT_BINARY_DIR}/${name}.exe)
+  # The EXE only appears once lint.py passes, so a hazard fails the build and leaves no old
+  # EXE behind for the tests.
+  add_custom_command(OUTPUT ${exe}
+    BYPRODUCTS ${elf}
+    COMMAND ${CMAKE_COMMAND} -E rm -f ${exe}
+    COMMAND ${ANQA_LD_LLD} -T ${_dir}/ps1.ld -o ${elf} ${objs}
+    COMMAND ${Python3_EXECUTABLE} ${_dir}/lint.py --objdump ${ANQA_LLVM_OBJDUMP} ${elf}
+    COMMAND ${ANQA_LLVM_OBJCOPY} -O binary ${elf} ${exe}
+    DEPENDS ${objs} ${_dir}/ps1.ld ${_dir}/lint.py
+    COMMENT "PS1 ${name}: link, check, ${name}.exe" VERBATIM)
+  add_custom_target(ps1_${name} ALL DEPENDS ${exe})
+  set(ANQA_PS1_EXES ${ANQA_PS1_EXES} ${exe} PARENT_SCOPE)
+endfunction()
+
+anqa_ps1_program(minimal SOURCES ${_dir}/programs/minimal.S)
+anqa_ps1_program(c_smoke SOURCES ${_dir}/programs/c_smoke.c)
+
+add_test(NAME ps1_exe_header COMMAND ${Python3_EXECUTABLE} ${_dir}/check_exe.py ${ANQA_PS1_EXES})
+add_test(NAME ps1_testprogs_tests
+  COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${_dir} -p "test_*.py")

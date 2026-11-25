@@ -65,9 +65,11 @@ On Windows, run the host build and tests inside WSL Ubuntu (docs/PROGRESS.md not
   (owner decision, 2026-11-19), and only after all of:
   - CI is green on the head commit;
   - Codex's latest review is read and covers every code or docs change (a last commit
-    that only adds the PR link to PROGRESS.md needs no review of its own);
+    that only adds the PR link to PROGRESS.md needs no review of its own). Paused by the
+    owner on 2026-11-25 (Codex hit its usage limit): skip this step until the owner turns
+    it back on;
   - Claude has run `/code-review` on the PR and dealt with every finding: fixed, or
     explained in the PR why no change is needed.
 
-  After a fix is pushed: CI green again and Codex's review of the fix read. `/code-review`
-  runs again only if the fix changes more than the lines the findings named.
+  After a fix is pushed: CI green again and Codex's review of the fix read (while Codex is
+  paused, CI only). `/code-review` runs again only if the fix changes more than the lines the findings named.
