@@ -8,8 +8,9 @@ documents. The code is created phase by phase with Claude Code, starting with Ph
 
 ## Start here
 
-1. Hash your discs (needs Python 3):
-   `python3 tools/hash_dump.py "path/to/Ridge Racer (USA).cue" "path/to/Ridge Racer (USA) (Track 01).bin"`
+1. Hash your discs (needs Python 3), every file of the dump: the .cue and every .bin track,
+   since the music is on the audio tracks:
+   `python3 tools/hash_dump.py "path/to/Ridge Racer (USA)"/*.cue "path/to/Ridge Racer (USA)"/*.bin`
    Keep the output. Game manifests pin exact releases by these hashes.
 2. Create a private GitHub repo and push this folder as the first commit.
 3. Open Claude Code in the repo root. It reads `CLAUDE.md` automatically.

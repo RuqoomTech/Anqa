@@ -11,7 +11,8 @@ hardware are simple enough to get fully right before the harder ones.
 
 ## Decision
 - **PS1 is the first console.** The first game is Ridge Racer (NTSC-U), which the owner
-  owns: its code fits in RAM (one 3.6 MB data track), and its music is CD audio.
+  owns: one data track whose boot EXE (about 430 KB) fits in the 2 MB of RAM, and its
+  music is CD audio.
 - **All console code is ours:** recompilers, decoders, runtimes and BIOS or kernel
   replacements, written from hardware documentation (psx-spx, ps2tek, xboxdevwiki,
   PS3 Developer Wiki, the CPU makers' manuals). No third-party recompilers, decoders or

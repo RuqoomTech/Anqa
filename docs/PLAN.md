@@ -53,7 +53,7 @@ branding. Get legal advice before any public release.
 | Later: PS2 and PS3 | Open-ended research |
 
 First friend plays Ridge Racer on their phone at the end of Phase 3b, roughly 6 to 9 months
-after Phase 1 (finished 2026-11-25).
+after Phase 1 (done 2026-11-25 except the #45 controller check).
 Review after Phase 1.
 
 ## Phase 0: Foundation
