@@ -41,8 +41,9 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME license_audit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/license_audit/run.py --root ${CMAKE_SOURCE_DIR})
 
-  # Our own PS1 test programs (#80): need clang (for its mipsel target) and lld.
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+  # Our own PS1 test programs (#80): need clang (for its mipsel target), lld and llvm.
+  option(ANQA_PS1_TESTPROGS "Build our own PS1 test programs (Linux Clang; needs lld and llvm)" ON)
+  if(ANQA_PS1_TESTPROGS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
     add_subdirectory(tools/ps1_testprogs)
   endif()
 endif()

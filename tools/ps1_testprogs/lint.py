@@ -7,14 +7,18 @@ clang's MIPS I support is experimental, so every test program is checked before 
 an EXE. Fails on:
 - an instruction outside the R3000A's MIPS I set (traps, branch-likely, ll/sc, sync, ...),
   or one objdump can't decode;
-- a load (or mfc0/mfc2) whose register the next instruction reads: the R3000A's load delay
-  slot still holds the old value there (lwl followed by lwr on the same register, or the
-  reverse, is the one allowed pair);
+- a load (or mfc0/mfc2) whose register the next instruction reads or writes: the R3000A's
+  load delay slot still holds the old value there, and psx-spx doesn't say which of two
+  writes wins (lwl followed by lwr on the same register, or the reverse, is the one allowed
+  pair);
 - mult, multu, div, divu, mthi or mtlo within two instructions after mfhi or mflo, which
-  the R3000A documentation calls undefined. Stricter than some emulators need; harmless.
+  the R3000A documentation calls undefined. Stricter than some emulators need; harmless;
+- an allocated ELF section the linker script doesn't name (lld would place it anywhere,
+  maybe after .bss, and objcopy would copy it into the EXE).
 """
 import argparse
 import re
+import struct
 import subprocess
 import sys
 
@@ -37,6 +41,8 @@ ALU = {"add", "addi", "addiu", "addu", "and", "andi", "nor", "or", "ori", "slt",
        "srlv", "move", "negu", "not", "jalr"}
 MIPS1 = LOADS | DELAYED | READ_ALL | READ_FIRST | WRITE_FIRST_ONLY | NO_GPR | ALU
 HILO_WRITERS = {"mult", "multu", "div", "divu", "mthi", "mtlo"}
+
+SECTIONS = {".header", ".text", ".rodata", ".data", ".bss"}  # the ones ps1.ld places
 
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+(\S+)\s*(.*)$")
 
@@ -97,15 +103,30 @@ def check(insns):
         # load in a delay slot; hand-written assembly avoids that case.
         if mn in DELAYED and nxt and nxt[1] in MIPS1:
             written = uses(mn, ops)[0] - {0}
-            pair = mn in {"lwl", "lwr"} and nxt[1] in {"lwl", "lwr"} and uses(*nxt[1:])[0] == written
-            if written & uses(*nxt[1:])[1] and not pair:
+            nxt_written, nxt_read = uses(*nxt[1:])
+            pair = mn in {"lwl", "lwr"} and nxt[1] in {"lwl", "lwr"} and nxt_written == written
+            if written & nxt_read and not pair:
                 problems.append(f"{where}: next instruction reads the register in its load delay slot")
+            elif written & nxt_written and not pair:
+                problems.append(f"{where}: next instruction writes the register in its load delay slot")
         if mn in {"mfhi", "mflo"}:
             for _, later, _ in insns[i + 1:i + 3]:
                 if later in HILO_WRITERS:
                     problems.append(f"{where}: {later} within two instructions writes HI/LO")
                     break
     return problems
+
+
+def alloc_sections(elf):
+    """Names of the SHF_ALLOC sections of a little-endian ELF32 file."""
+    shoff, = struct.unpack_from("<I", elf, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from("<3H", elf, 0x2E)
+    heads = [struct.unpack_from("<3I", elf, shoff + i * shentsize) for i in range(shnum)]
+    strtab = struct.unpack_from("<I", elf, shoff + shstrndx * shentsize + 0x10)[0]
+
+    def name(off):
+        return elf[strtab + off:elf.index(b"\0", strtab + off)].decode()
+    return [name(n) for n, _, flags in heads if flags & 2]
 
 
 def main():
@@ -117,6 +138,9 @@ def main():
                           check=True, capture_output=True, text=True).stdout
     insns = parse(text)
     problems = check(insns)
+    with open(args.elf, "rb") as f:
+        problems += [f"section {s} isn't placed by ps1.ld" for s in alloc_sections(f.read())
+                     if s not in SECTIONS]
     for p in problems:
         print(f"{args.elf}: {p}", file=sys.stderr)
     if not insns:

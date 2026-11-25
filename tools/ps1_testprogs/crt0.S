@@ -4,8 +4,9 @@
 
     .set noreorder
 
-# PS-X EXE header (psx-spx, PS-X EXE file format). Fields this file leaves at zero: gp (set
-# below), data, bss and stack (cleared and set below), the region text (left empty).
+# PS-X EXE header (psx-spx, PS-X EXE file format). Fields this file leaves at zero: gp (unused:
+# programs are built with -G0), data, bss and stack (crt0 clears bss and sets sp itself), the
+# region text (left empty).
     .section .header, "a"
     .ascii "PS-X EXE"
     .space 8
