@@ -59,6 +59,11 @@ class LintTest(unittest.TestCase):
         self.assertIn("writes the register", found[0])
         self.assertEqual(1, len(run("lw\t$2, 0x0($sp)", "lw\t$2, 0x4($sp)")))
         self.assertEqual(1, len(run("mfc0\t$8, $12, 0x0 <f>", "lui\t$8, 0x1")))
+        # Calls write $ra without naming it.
+        for call in ("jal\t0x80010000 <f>", "bal\t0x0 <f>", "bgezal\t$4, 0x0 <f>", "bltzal\t$4, 0x0 <f>"):
+            with self.subTest(call=call):
+                self.assertEqual(1, len(run("lw\t$ra, 0x0($sp)", call)))
+        self.assertEqual([], run("lw\t$2, 0x0($sp)", "jal\t0x80010000 <f>"))
 
     def test_lwl_lwr_pair_passes(self):
         self.assertEqual([], run("lwl\t$3, 0x3($4)", "lwr\t$3, 0x0($4)", "nop"))
