@@ -12,6 +12,11 @@ games-private/
 *.img
 *.mdf
 *.mds
+*.zip
+*.7z
+*.rar
+# Local dump folder
+game discs test/
 
 # Build output
 build/
