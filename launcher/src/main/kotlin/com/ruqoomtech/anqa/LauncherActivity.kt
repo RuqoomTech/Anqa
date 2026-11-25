@@ -87,7 +87,9 @@ class LauncherActivity : Activity() {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
             if (it.moveToFirst()) {
                 name = it.getString(0)
-                if (!it.isNull(1)) size = it.getLong(1)
+                // 0 as unknown too: some providers report it when they don't know, and the copy
+                // fails a stream that doesn't match a known size.
+                if (!it.isNull(1)) size = it.getLong(1).takeIf { s -> s > 0 } ?: -1
             }
         }
         val bidi = BidiFormatter.getInstance()
