@@ -182,10 +182,14 @@ void input_event(const SDL_Event& e) {
 #ifdef SDL_PLATFORM_ANDROID
         // Keyboard 0 (SDL_GLOBAL_KEYBOARD_ID) is SDL's stand-in for a gamepad not opened yet: A
         // as Enter, the D-pad as arrows. Android's real keyboard is 1; X11 uses 0, so Android only.
-        // Only presses: SDL also releases every held key as keyboard 0 when focus is lost.
-        if (e.key.which == 0 && e.key.down) break;
+        // Its releases too, so they can't clear a key the real keyboard holds; SDL's own release
+        // of held keys at focus loss also comes as keyboard 0, hence the FOCUS_LOST case below.
+        if (e.key.which == 0) break;
 #endif
         if (!e.key.repeat) press(g_live[kKeyboard].pad, key_button(e.key.scancode), e.key.down);
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        g_live[kKeyboard].pad.buttons = 0;  // no key stays held while another window has the keys
         break;
     case SDL_EVENT_GAMEPAD_ADDED: add_gamepad(e.gdevice.which); break;
     case SDL_EVENT_GAMEPAD_REMOVED: remove_gamepad(e.gdevice.which); break;

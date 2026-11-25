@@ -117,6 +117,22 @@ int main() {
     key(SDL_SCANCODE_RETURN, false);
     CHECK_EQ(anqa_host_pump(), 0);
     CHECK_EQ(pad(0).buttons, 0u);
+    // Losing focus releases every key (#45): on Android, SDL's own releases at focus loss come
+    // as keyboard 0, which input ignores there.
+    key(SDL_SCANCODE_Z, true);
+    key(SDL_SCANCODE_RETURN, true);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(0).buttons, PHAL_BTN_SOUTH | PHAL_BTN_START);
+    SDL_Event focus{};
+    focus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    CHECK(SDL_PushEvent(&focus));
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(0).connected, 1u);
+    CHECK_EQ(pad(0).buttons, 0u);
+    key(SDL_SCANCODE_Z, false);  // the late releases change nothing
+    key(SDL_SCANCODE_RETURN, false);
+    CHECK_EQ(anqa_host_pump(), 0);
+    CHECK_EQ(pad(0).buttons, 0u);
 
     // A gamepad plugs in: slot 1.
     Gamepad first = plug_in();
