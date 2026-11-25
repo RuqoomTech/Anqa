@@ -1,7 +1,8 @@
-// The PS1 runtime (#83, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. For now it builds
-// the memory map and loads the user's BIOS from the imports root, then shows black frames;
-// the CPU (#84) and the hardware (#85 on) come next. It reaches the device only through
+// The PS1 runtime (#83, #84, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. It builds the
+// memory map, loads the user's BIOS from the imports root and runs it in the interpreter,
+// showing black frames; the hardware comes next (#85 on). It reaches the device only through
 // phal_api.
+#include "cpu/interp.h"
 #include "mem/bus.h"
 #include "rt_plugin.h"
 
@@ -12,15 +13,20 @@
 namespace {
 
 using anqa::ps1::Bus;
+using anqa::ps1::Interpreter;
 using anqa::ps1::kBiosBytes;
 
 // The user's BIOS dump, at the top of the imports root. For now the user copies it there
 // under this name; the launcher's BIOS import (Phase 3) will name it.
 constexpr const char kBiosPath[] = "ps1-bios.bin";
 constexpr uint32_t kWidth = 640, kHeight = 480;
+// shortcut: one instruction per cycle of the 33.8688 MHz CPU, one PS1 frame per host frame
+// at 60 Hz; real timing and frame pacing come with the timers and VBlank (#85).
+constexpr uint64_t kInstructionsPerFrame = 33868800 / 60;
 
 const phal_api* host;
 std::unique_ptr<Bus> bus;
+std::unique_ptr<Interpreter> cpu;
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 
@@ -154,6 +160,7 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     bus = std::make_unique<Bus>(log_bus, nullptr);
     int r = load_bios();
     if (r != PHAL_OK) return r;
+    cpu = std::make_unique<Interpreter>(*bus, log_bus, nullptr);  // at the BIOS's first instruction
     const phal_vulkan* pv = host->video_vulkan();
     if (!pv) return PHAL_ERR_STATE;
     r = black_create(*pv);
@@ -162,6 +169,7 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
 }
 
 int p_run_frame() {
+    cpu->run(kInstructionsPerFrame);
     phal_frame frame{};
     frame.size = sizeof frame;
     int r = host->video_begin_frame(&frame);
@@ -174,6 +182,12 @@ int p_load_state(const void*, size_t) { return PHAL_ERR_UNSUPPORTED; }
 
 void p_shutdown() {
     black_destroy();  // every end_frame waited for the GPU
+    if (cpu) {
+        phal_logf(host, PHAL_LOG_INFO, "ps1: interpreter ran %llu instructions, %llu exceptions; pc 0x%08x",
+                  static_cast<unsigned long long>(cpu->instructions()),
+                  static_cast<unsigned long long>(cpu->exceptions()), cpu->state().pc);
+    }
+    cpu.reset();
     bus.reset();
     host = nullptr;
 }

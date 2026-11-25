@@ -38,7 +38,7 @@ WRITE_FIRST_ONLY = {"lui", "mfhi", "mflo", "mfc0", "mfc2"}
 NO_GPR = {"j", "jal", "b", "bal", "nop", "syscall", "break", "lwc2", "swc2"}
 ALU = {"add", "addi", "addiu", "addu", "and", "andi", "nor", "or", "ori", "slt", "slti",
        "sltiu", "sltu", "sub", "subu", "xor", "xori", "sll", "sllv", "sra", "srav", "srl",
-       "srlv", "move", "negu", "not", "jalr"}
+       "srlv", "move", "neg", "negu", "not", "jalr"}
 MIPS1 = LOADS | DELAYED | READ_ALL | READ_FIRST | WRITE_FIRST_ONLY | NO_GPR | ALU
 HILO_WRITERS = {"mult", "multu", "div", "divu", "mthi", "mtlo"}
 

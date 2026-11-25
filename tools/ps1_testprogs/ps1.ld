@@ -26,6 +26,9 @@ SECTIONS
 
     /* Top of the 2 MB of RAM, less a small gap. */
     __stack_top = 0x801FFF00;
+    /* Test results (#84): words a program stores here, where ps1_cpu_test reads them after the
+       run. Never loaded, so zero until the program writes them. */
+    __results = 0x801F0000;
     ASSERT(__bss_end <= 0x801F0000, "program too large for RAM below the stack")
 
     /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) }

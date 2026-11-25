@@ -14,8 +14,8 @@ string(REPEAT "A" 1000 bios)
 file(WRITE ${WORK}/short/ps1-bios.bin "${bios}")
 
 # Runs two frames on the imports root `dir`; fails unless the exit code is `want` and the
-# output has `text`.
-function(check dir want text)
+# output has each of the texts after it.
+function(check dir want)
   string(REPLACE "|" ";" emulator "${EMULATOR}")
   execute_process(COMMAND ${emulator} ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${PLUGIN}
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE out)
@@ -30,12 +30,17 @@ function(check dir want text)
     message("ps1 plugin test: skipped (no Vulkan device)")
     return()
   endif()
-  string(FIND "${out}" "${text}" found)
-  if(NOT code EQUAL want OR found EQUAL -1)
-    message(FATAL_ERROR "${dir}: exit ${code} (want ${want}), looking for \"${text}\" in:\n${out}")
-  endif()
+  foreach(text ${ARGN})
+    string(FIND "${out}" "${text}" found)
+    if(NOT code EQUAL want OR found EQUAL -1)
+      message(FATAL_ERROR "${dir}: exit ${code} (want ${want}), looking for \"${text}\" in:\n${out}")
+    endif()
+  endforeach()
 endfunction()
 
-check(good 0 "ps1: BIOS loaded from ps1-bios.bin")
+# The stand-in's words (41414141h) are all reserved instructions: each one an exception to the
+# BIOS ROM's vector, where there are more of them. Two frames of 564480 instructions.
+check(good 0 "ps1: BIOS loaded from ps1-bios.bin"
+  "ps1: interpreter ran 1128960 instructions, 1128960 exceptions; pc 0xbfc00180")
 check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
 check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")
