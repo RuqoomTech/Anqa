@@ -75,14 +75,15 @@ def uses(mn, ops):
         regs.append(("base", reg(base.group(1))) if base else ("reg", reg(o)))
     gprs = [r for _, r in regs]
     bases = {r for kind, r in regs if kind == "base"}
+    link = {31} if mn in {"jal", "bal", "bgezal", "bltzal"} else set()  # they write $ra
     if mn in NO_GPR:
-        return set(), bases
+        return link, bases
     if mn in LOADS:
         return {gprs[0]}, bases
     if mn in READ_ALL:
         return set(), {r for r in gprs if r is not None}
     if mn in READ_FIRST:
-        return set(), {gprs[0]}
+        return link, {gprs[0]}
     if mn in WRITE_FIRST_ONLY:
         return {gprs[0]}, set()
     if mn == "jalr" and len(gprs) == 1:
