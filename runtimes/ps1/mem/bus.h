@@ -38,7 +38,8 @@ public:
     bool load_bios(std::span<const uint8_t> image, std::string* err);
 
     // Accesses of 1, 2 or 4 bytes at an address aligned to that size: the CPU raises its
-    // address error before calling. Little-endian. false: no memory there (reads give 0).
+    // address error before calling; a misaligned one is refused and logged. Little-endian.
+    // false: no memory there, or misaligned (reads give 0).
     bool read8(uint32_t addr, uint8_t* v) { return access(addr, v, 1, false); }
     bool read16(uint32_t addr, uint16_t* v) { return access(addr, v, 2, false); }
     bool read32(uint32_t addr, uint32_t* v) { return access(addr, v, 4, false); }

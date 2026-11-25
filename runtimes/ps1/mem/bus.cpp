@@ -46,6 +46,11 @@ void Bus::note(const char* what, uint32_t addr, uint32_t size, bool write) {
 }
 
 bool Bus::access(uint32_t addr, void* v, uint32_t size, bool write) {
+    if (addr & (size - 1)) {  // the CPU's address error comes first; refused so no array is overrun
+        note("misaligned, refused", addr, size, write);
+        if (!write) std::memset(v, 0, size);
+        return false;
+    }
     uint8_t* mem = nullptr;
     const uint32_t segment = addr >> 29;  // 0-3 KUSEG, 4 KSEG0, 5 KSEG1, 6-7 KSEG2
     const uint32_t phys = addr & 0x1FFFFFFF;
@@ -61,6 +66,8 @@ bool Bus::access(uint32_t addr, void* v, uint32_t size, bool write) {
             mem = io_.data() + (phys - kIo);
         } else if (in(phys, kBios, kBiosBytes)) {
             if (write) {
+                // shortcut: psx-spx doesn't say whether a ROM write raises a bus error; it's
+                // ignored here. Check once the BIOS or a game is seen doing it.
                 note("BIOS ROM is read-only, ignored", addr, size, write);
                 return true;
             }

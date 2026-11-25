@@ -14,7 +14,8 @@ namespace {
 using anqa::ps1::Bus;
 using anqa::ps1::kBiosBytes;
 
-// The user's BIOS dump, at the top of the imports root (the launcher's import names it).
+// The user's BIOS dump, at the top of the imports root. For now the user copies it there
+// under this name; the launcher's BIOS import (Phase 3) will name it.
 constexpr const char kBiosPath[] = "ps1-bios.bin";
 constexpr uint32_t kWidth = 640, kHeight = 480;
 

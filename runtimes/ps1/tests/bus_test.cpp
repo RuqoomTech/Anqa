@@ -136,6 +136,26 @@ void check_expansions() {
     CHECK_EQ(lines.size() == 2 ? lines[1] : "", std::string("bus: expansion 2 at 0x1f802041: nothing connected"));
 }
 
+// Misaligned accesses are refused, even at the last bytes of each region.
+void check_misaligned() {
+    lines.clear();
+    Bus b(capture, nullptr);
+    CHECK(b.write32(0x801FFFFC, 0x11223344));
+    for (uint32_t addr : {0x801FFFFEu, 0x1F8003FEu, 0x1F801FFEu, 0xBFC7FFFEu, 0x80000001u}) {
+        bool ok = true;
+        CHECK_EQ(r32(b, addr, &ok), 0u);
+        CHECK(!ok);
+        CHECK(!b.write32(addr, 0xFFFFFFFF));
+    }
+    uint16_t v16 = 1;
+    CHECK(!b.read16(0x801FFFFF, &v16));
+    CHECK_EQ(v16, 0);
+    CHECK(!b.write16(0x80000003, 0));
+    CHECK_EQ(r32(b, 0x801FFFFC), 0x11223344u);  // nothing was written
+    CHECK_EQ(b.unmapped(), 0u);                 // refused, not unmapped
+    CHECK_EQ(lines.empty() ? "" : lines[0], std::string("bus: read32 at 0x801ffffe: misaligned, refused"));
+}
+
 void check_log_limit() {
     lines.clear();
     Bus b(capture, nullptr);
@@ -158,6 +178,7 @@ int main() {
     check_bios();
     check_io_and_cache_control();
     check_expansions();
+    check_misaligned();
     check_log_limit();
     return check_result();
 }

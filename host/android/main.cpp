@@ -10,7 +10,6 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#include <cerrno>
 #include <cstdio>
 #include <string>
 
@@ -65,7 +64,9 @@ int main(int argc, char** argv) {
     const char* files = SDL_GetAndroidInternalStoragePath();
     if (files) {
         o.imports = std::string(files) + "/imports";
-        if (mkdir(o.imports.c_str(), 0700) != 0 && errno != EEXIST) o.imports.clear();
+        mkdir(o.imports.c_str(), 0700);  // usually there already
+        struct stat st {};
+        if (stat(o.imports.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) o.imports.clear();  // else run() would refuse it
     }
     if (o.imports.empty()) log(PHAL_LOG_WARN, "app: no imports directory; runtimes see no imports");
     uint64_t frames = 0;
