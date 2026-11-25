@@ -104,7 +104,7 @@ constexpr Insn decode(uint32_t w) {
                 case 0x06: return is(sa == 0, Op::Srlv);
                 case 0x07: return is(sa == 0, Op::Srav);
                 case 0x08: return is((rt | rd | sa) == 0, Op::Jr);
-                case 0x09: return is((rt | sa) == 0, Op::Jalr);
+                case 0x09: return is((rt | sa) == 0 && rd != rs, Op::Jalr);  // R3000: rd == rs is undefined
                 case 0x0C: return is(true, Op::Syscall);
                 case 0x0D: return is(true, Op::Break);
                 case 0x10: return is((rs | rt | sa) == 0, Op::Mfhi);

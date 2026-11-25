@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -60,7 +59,7 @@ void check_invalid() {
         0x00200000,              // sll with rs
         0x00000044,              // sllv with sa
         0x03e00808, 0x03e10008,  // jr with rd, with rt
-        0x0320f849,              // jalr with sa
+        0x0320f849, 0x0320c809,  // jalr with sa, with rd == rs
         0x00001050, 0x00201010,  // mfhi with sa, with rs
         0x00800811,              // mthi with rd
         0x00851018,              // mult with rd

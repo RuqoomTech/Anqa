@@ -69,7 +69,7 @@ add_custom_command(OUTPUT ${_cases}.bin
   COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -c ${_cases_src} -o ${_cases}.o
   COMMAND ${ANQA_LD_LLD} -Ttext=0x80010000 -e 0x80010000 -o ${_cases}.elf ${_cases}.o
   COMMAND ${ANQA_LLVM_OBJCOPY} -O binary -j .text ${_cases}.elf ${_cases}.bin
-  DEPENDS ${_cases_src}
+  DEPENDS ${_cases_src} ${CMAKE_CURRENT_LIST_FILE}  # the flags live here
   COMMENT "PS1 decoder cases" VERBATIM)
 add_custom_target(ps1_mips_cases ALL DEPENDS ${_cases}.bin)
 add_test(NAME ps1_mips_cases COMMAND ps1_mips_test ${_cases}.bin ${_cases_src})
