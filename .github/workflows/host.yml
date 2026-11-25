@@ -33,6 +33,14 @@ jobs:
           ninja --version
           clang++ --version | head -1
 
+      # lld, llvm-objcopy and llvm-objdump for our PS1 test programs (#80, ADR 0011).
+      # Build-only; versions float, so print them.
+      - name: Install lld and LLVM tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends lld llvm
+          ld.lld --version
+          llvm-objdump --version | head -2
+
       # Vulkan headers for phal.h, lavapipe and the validation layer for host_video_test
       # (ADR 0008). Versions float; print them.
       - name: Install Vulkan headers, lavapipe and validation layers
