@@ -9,7 +9,8 @@ module_abi = 1
 public     = false                      # false = internal only, hidden from the catalog
 
 [[dump]]                                # one entry per file (the .cue and each .bin)
-format = "cue"                          # xiso | iso | cue | chd
+file   = "Ridge Racer (USA).cue"        # file name inside the dump
+format = "cue"                          # the dump's type, the same on every entry: xiso | iso | cue | chd
 sha256 = "<from tools/hash_dump.py>"
 size   = 0                              # bytes
 
