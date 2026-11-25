@@ -1,7 +1,7 @@
 # Our own PS1 test programs (#80, ADR 0011): clang for mipsel, linked with lld, checked for
 # the R3000A by lint.py, then turned into a PS-X EXE by llvm-objcopy. Host builds only.
 
-set(_hint "install them with: sudo apt-get install lld llvm")
+set(_hint "install them with: sudo apt-get install lld llvm, or configure with -DANQA_PS1_TESTPROGS=OFF")
 find_program(ANQA_LD_LLD NAMES ld.lld ld.lld-18)
 find_program(ANQA_LLVM_OBJCOPY NAMES llvm-objcopy llvm-objcopy-18)
 find_program(ANQA_LLVM_OBJDUMP NAMES llvm-objdump llvm-objdump-18)
@@ -26,12 +26,15 @@ function(anqa_ps1_program name)
   cmake_parse_arguments(P "" "" "SOURCES" ${ARGN})
   set(objs "")
   foreach(src ${_dir}/crt0.S ${P_SOURCES})
-    get_filename_component(base ${src} NAME)
+    # Named after the path under this directory, so programs/a/x.c and programs/b/x.c differ.
+    file(RELATIVE_PATH base ${_dir} ${src})
+    string(REPLACE "/" "_" base ${base})
     set(obj ${CMAKE_CURRENT_BINARY_DIR}/${name}/${base}.o)
     add_custom_command(OUTPUT ${obj}
       COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}
-      COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -c ${src} -o ${obj}
+      COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -MD -MF ${obj}.d -c ${src} -o ${obj}
       DEPENDS ${src}
+      DEPFILE ${obj}.d
       COMMENT "PS1 ${name}: ${base}" VERBATIM)
     list(APPEND objs ${obj})
   endforeach()

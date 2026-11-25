@@ -1,5 +1,6 @@
 """lint.py (#80): each R3000A rule, on objdump text in the format llvm-objdump 18 prints."""
 import os
+import struct
 import sys
 import unittest
 
@@ -48,9 +49,16 @@ class LintTest(unittest.TestCase):
         self.assertEqual(1, len(run("lw\t$31, 0x0($sp)", "jr\t$ra")))
 
     def test_delay_slot_that_doesnt_read_the_register_passes(self):
-        self.assertEqual([], run("lw\t$2, 0x0($sp)", "addiu\t$2, $3, 0x1"))  # overwrites it
         self.assertEqual([], run("lw\t$2, 0x0($sp)", "lw\t$3, 0x4($sp)", "nop"))
         self.assertEqual([], run("lw\t$zero, 0x0($sp)", "addu\t$2, $zero, $zero"))
+
+    def test_write_in_delay_slot_fails(self):
+        # psx-spx doesn't say whether the load or the next instruction's write wins.
+        found = run("lw\t$2, 0x0($sp)", "addiu\t$2, $3, 0x1")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("writes the register", found[0])
+        self.assertEqual(1, len(run("lw\t$2, 0x0($sp)", "lw\t$2, 0x4($sp)")))
+        self.assertEqual(1, len(run("mfc0\t$8, $12, 0x0 <f>", "lui\t$8, 0x1")))
 
     def test_lwl_lwr_pair_passes(self):
         self.assertEqual([], run("lwl\t$3, 0x3($4)", "lwr\t$3, 0x0($4)", "nop"))
@@ -79,7 +87,8 @@ class LintTest(unittest.TestCase):
     def test_jalr_forms(self):
         self.assertEqual(1, len(run("lw\t$25, 0x0($sp)", "jalr\t$25")))
         self.assertEqual(1, len(run("lw\t$25, 0x0($sp)", "jalr\t$8, $25")))
-        self.assertEqual([], run("lw\t$8, 0x0($sp)", "jalr\t$8, $25"))  # $8 is written
+        self.assertEqual(1, len(run("lw\t$8, 0x0($sp)", "jalr\t$8, $25")))  # writes $8
+        self.assertEqual([], run("lw\t$8, 0x0($sp)", "jalr\t$9, $25"))
 
     def test_parse_skips_headers_and_keeps_unknown(self):
         text = ("\nc.elf:\tfile format elf32-mips\n\nDisassembly of section .text:\n\n"
@@ -87,6 +96,26 @@ class LintTest(unittest.TestCase):
                 "80010004:      \t<unknown>\n\t\t...\n")
         self.assertEqual([(0x80010000, "lui", ["$sp", "0x801f"]), (0x80010004, "<unknown>", [])],
                          lint.parse(text))
+
+
+class SectionTest(unittest.TestCase):
+    @staticmethod
+    def elf(sections):
+        """A minimal ELF32 file whose section headers are [(name, flags)]."""
+        names = b"\0" + b"".join(n.encode() + b"\0" for n, _ in sections) + b".shstrtab\0"
+        heads, off = [bytes(40)], 1
+        for n, flags in sections:
+            heads.append(struct.pack("<10I", off, 1, flags, 0, 0, 0, 0, 0, 1, 0))
+            off += len(n) + 1
+        heads.append(struct.pack("<10I", off, 3, 0, 0, 0x34, len(names), 0, 0, 1, 0))
+        head = bytearray(0x34)
+        struct.pack_into("<I", head, 0x20, 0x34 + len(names))
+        struct.pack_into("<3H", head, 0x2E, 40, len(heads), len(heads) - 1)
+        return bytes(head) + names + b"".join(heads)
+
+    def test_alloc_sections(self):
+        data = self.elf([(".text", 6), (".debug_info", 0), (".eh_frame", 2), (".bss", 3)])
+        self.assertEqual([".text", ".eh_frame", ".bss"], lint.alloc_sections(data))
 
 
 if __name__ == "__main__":
