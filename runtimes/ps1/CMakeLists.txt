@@ -37,11 +37,26 @@ target_link_libraries(ps1_bus_test PRIVATE anqa_ps1_mem)
 target_compile_options(ps1_bus_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_bus_test COMMAND ps1_bus_test)
 
+# The CPU interpreter (#84) over the bus.
+add_library(anqa_ps1_interp STATIC cpu/interp.cpp)
+target_link_libraries(anqa_ps1_interp PUBLIC anqa_ps1_cpu anqa_ps1_mem)
+target_compile_options(anqa_ps1_interp PRIVATE -Wall -Wextra -Werror)
+set_target_properties(anqa_ps1_interp PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# Alone it checks the delay slots and exceptions; tools/ps1_testprogs adds a run of the test
+# programs.
+add_executable(ps1_cpu_test tests/cpu_test.cpp)
+target_include_directories(ps1_cpu_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_link_libraries(ps1_cpu_test PRIVATE anqa_ps1_interp)
+target_compile_options(ps1_cpu_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME ps1_cpu_test COMMAND ps1_cpu_test)
+
 # The runtime itself (#83): libanqa_runtime_ps1.so, platform "ps1". Like every runtime it
 # builds against host/include only and never links anqa_host.
 add_library(anqa_runtime_ps1 MODULE plugin.cpp)
 target_include_directories(anqa_runtime_ps1 PRIVATE ${CMAKE_SOURCE_DIR}/host/include)
-target_link_libraries(anqa_runtime_ps1 PRIVATE anqa_ps1_mem)
+target_link_libraries(anqa_runtime_ps1 PRIVATE anqa_ps1_interp)
 target_compile_options(anqa_runtime_ps1 PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_runtime_ps1 PROPERTIES CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)  # only rt_get_plugin (RT_EXPORT)

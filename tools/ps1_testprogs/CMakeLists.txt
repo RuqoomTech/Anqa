@@ -52,12 +52,21 @@ function(anqa_ps1_program name)
     COMMENT "PS1 ${name}: link, check, ${name}.exe" VERBATIM)
   add_custom_target(ps1_${name} ALL DEPENDS ${exe})
   set(ANQA_PS1_EXES ${ANQA_PS1_EXES} ${exe} PARENT_SCOPE)
+  list(GET P_SOURCES 0 src)  # the one with the "expect" lines
+  set(ANQA_PS1_RUNS ${ANQA_PS1_RUNS} ${exe} ${src} PARENT_SCOPE)
 endfunction()
 
 anqa_ps1_program(minimal SOURCES ${_dir}/programs/minimal.S)
 anqa_ps1_program(c_smoke SOURCES ${_dir}/programs/c_smoke.c)
+anqa_ps1_program(cpu_alu SOURCES ${_dir}/programs/cpu_alu.S)
+anqa_ps1_program(cpu_muldiv SOURCES ${_dir}/programs/cpu_muldiv.S)
+anqa_ps1_program(cpu_branch SOURCES ${_dir}/programs/cpu_branch.S)
+anqa_ps1_program(cpu_memory SOURCES ${_dir}/programs/cpu_memory.S)
+anqa_ps1_program(cpu_exceptions SOURCES ${_dir}/programs/cpu_exceptions.S)
 
 add_test(NAME ps1_exe_header COMMAND ${Python3_EXECUTABLE} ${_dir}/check_exe.py ${ANQA_PS1_EXES})
+# Every program run in the interpreter, its results checked (#84).
+add_test(NAME ps1_cpu_programs COMMAND ps1_cpu_test ${ANQA_PS1_RUNS})
 add_test(NAME ps1_testprogs_tests
   COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${_dir} -p "test_*.py")
 

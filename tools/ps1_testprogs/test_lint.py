@@ -48,6 +48,11 @@ class LintTest(unittest.TestCase):
         self.assertEqual(1, len(run("lw\t$t0, 0x0($sp)", "addu\t$2, $8, $3")))
         self.assertEqual(1, len(run("lw\t$31, 0x0($sp)", "jr\t$ra")))
 
+    def test_neg_is_known_and_reads_its_operand(self):
+        # objdump's name for sub $rd, $zero, $rt
+        self.assertEqual([], run("neg\t$9, $10"))
+        self.assertEqual(1, len(run("lw\t$10, 0x0($sp)", "neg\t$9, $10")))
+
     def test_delay_slot_that_doesnt_read_the_register_passes(self):
         self.assertEqual([], run("lw\t$2, 0x0($sp)", "lw\t$3, 0x4($sp)", "nop"))
         self.assertEqual([], run("lw\t$zero, 0x0($sp)", "addu\t$2, $zero, $zero"))
