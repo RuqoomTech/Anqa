@@ -21,13 +21,15 @@ channel 3. Sectors come from the CUE/BIN reader (#81). With it the BIOS boots a 
   - Pause's second response: 21181Ch at single speed, 10BD93h at double speed, 1DF2h if
     already paused;
   - sectors: 451584 cycles apart (33.8688 MHz / 75), half that at double speed.
-  - psx-spx has no seek or spin-up time ("still unknown"). Seeks and the second responses of
-    Init, MotorOn and Stop take a fixed 100000 cycles.
+  - psx-spx has no seek or spin-up time ("still unknown"). Seeks, spinning up (a read, Play
+    or seek after Stop turns the motor on) and the second responses of Init, MotorOn and Stop
+    take a fixed 100000 cycles.
 - **The drive is the earliest retail one, vC0:** Test 20h answers 94h,11h,18h,C0h. ReadTOC
   (from vC1 on) answers as an unknown command.
 - **GetID** answers a data disc as licensed with the region string `53h 43h 45h 41h`. These
   are protocol bytes the BIOS checks. They live only as hex bytes in the runtime, never in app
-  strings, assets or store text (owner approved with the #87 plan, 2026-11-26). The region is
+  strings, assets or store text (proposed in the #87 plan, which the owner approved on
+  2026-11-26; the owner didn't single out this point). The region is
   America (NTSC-U), the owner's SCPH1001 console. An audio-only disc and no disc answer
   INT5 as psx-spx lists.
 - **The disc**: the plugin opens `ps1-disc.cue` at the top of the imports root, its BINs
@@ -51,7 +53,8 @@ None: no new dependency.
   - no report packets during Play;
   - ReadS reads like ReadN;
   - the busy bit is always 0;
-  - a command sent before the last one answered replaces it;
+  - a command sent before the last one answered replaces it, and a read or Play drops a
+    second response still due (so a Stop or seek answering late leaves it be);
   - the lid never opens, so there is no disc swap;
   - every data disc is licensed and the region is fixed;
   - Forward, Backward, SetSession, GetQ, Reset, the unlock commands and ReadTOC answer as

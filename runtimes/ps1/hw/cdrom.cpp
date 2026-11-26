@@ -196,22 +196,28 @@ void Cdrom::execute(uint64_t t) {
                 pos_ = setloc_;
             }
             seek_pending_ = false;
+            loc_ = pos_;
             const Track* tr = disc_->track_at(pos_);
             play_end_ = tr ? tr->end : disc_->sectors();
             state_ = State::Play;
             seeking_ = false;
+            // shortcut: a second response still due is dropped, so a late Stop or seek leaves it be.
+            second_due_ = kNever;
             // shortcut: no CD-DA output (#90) and no report packets; the position moves.
-            sector_due_ = t + (moved ? kSeek : 0) + sector_period();
+            sector_due_ = t + (moved || !motor_ ? kSeek : 0) + sector_period();  // a seek or spin-up
+            motor_ = true;
             return respond(3, {s});
         }
         case 0x06:  // ReadN
         case 0x1B: {  // ReadS. shortcut: both read alike; we have no read errors to skip.
             const bool moved = seek_pending_;
-            if (moved) pos_ = setloc_;
+            if (moved) loc_ = pos_ = setloc_;
             seek_pending_ = false;
             state_ = State::Read;
             seeking_ = moved;
-            sector_due_ = t + (moved ? kSeek : 0) + sector_period();
+            second_due_ = kNever;  // shortcut: as for Play
+            sector_due_ = t + (moved || !motor_ ? kSeek : 0) + sector_period();  // a seek or spin-up
+            motor_ = true;
             return respond(3, {s});
         }
         case 0x07:  // MotorOn
@@ -249,11 +255,11 @@ void Cdrom::execute(uint64_t t) {
                                sector_[19]});
         case 0x11: {  // GetlocP: track, index, the time in the track and on the disc
             if (!motor_) return error(0x80);
-            const Track* tr = disc_->track_at(pos_);
+            const Track* tr = disc_->track_at(loc_);
             if (!tr) tr = &disc_->tracks().back();
-            const bool in_pregap = pos_ < tr->start;
-            const uint32_t rel = in_pregap ? tr->start - pos_ : pos_ - tr->start;
-            const Msf a = lba_to_msf(pos_);
+            const bool in_pregap = loc_ < tr->start;
+            const uint32_t rel = in_pregap ? tr->start - loc_ : loc_ - tr->start;
+            const Msf a = lba_to_msf(loc_);
             return respond(3, {bcd(static_cast<uint32_t>(tr->number)), bcd(in_pregap ? 0 : 1), bcd(rel / 4500),
                                bcd(rel / 75 % 60), bcd(rel % 75), bcd(a.m), bcd(a.s), bcd(a.f)});
         }
@@ -266,10 +272,11 @@ void Cdrom::execute(uint64_t t) {
             return respond(3, {s, bcd(m.m), bcd(m.s)});
         }
         case 0x15: case 0x16:  // SeekL, SeekP
-            pos_ = setloc_;
+            loc_ = pos_ = setloc_;
             seek_pending_ = false;
             stop_reading(State::Idle);
             seeking_ = true;
+            motor_ = true;  // spun up by the seek
             second(kSeek);
             return respond(3, {s});
         case 0x19:  // Test: only 20h, the drive's version, vC0 (b), 18 Nov 1994
@@ -301,7 +308,7 @@ void Cdrom::finish() {
 
 void Cdrom::sector(uint64_t t) {
     if (state_ == State::Play) {
-        ++pos_;
+        loc_ = ++pos_;
         if (pos_ >= disc_->sectors() || ((mode_ & 0x02) && pos_ >= play_end_)) {  // the end, or AutoPause
             stop_reading(State::Idle);
             return respond(4, {stat()});
@@ -315,7 +322,12 @@ void Cdrom::sector(uint64_t t) {
         stop_reading(State::Idle);
         return respond(4, {stat()});
     }
-    if (!disc_->read_raw(pos_, sector_.data(), &err)) {  // the dump's file failed: a seek error
+    // Read aside: a skipped or failed sector leaves the last one delivered for BFRD and GetlocL.
+    std::array<uint8_t, kRawSectorBytes> raw;
+    loc_ = pos_;
+    if (!disc_->read_raw(pos_, raw.data(), &err)) {  // the dump's file failed: a seek error
+        if (log_ && !read_failed_) log_(user_, ("cdrom: sector " + std::to_string(pos_) + ": " + err).c_str());
+        read_failed_ = true;
         stop_reading(State::Idle);
         return respond(5, {static_cast<uint8_t>(stat() | 0x05), 0x04});
     }
@@ -323,7 +335,8 @@ void Cdrom::sector(uint64_t t) {
     sector_due_ = t + sector_period();
     // shortcut: with XA-ADPCM on, a Mode 2 audio sector goes to the SPU, which waits for #90:
     // it's skipped, Setfilter or not.
-    if ((mode_ & 0x40) && sector_[15] == 2 && (sector_[18] & 0x04)) return;
+    if ((mode_ & 0x40) && raw[15] == 2 && (raw[18] & 0x04)) return;
+    sector_ = raw;
     have_sector_ = true;
     respond(1, {stat()});
 }

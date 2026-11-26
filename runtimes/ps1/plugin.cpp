@@ -244,13 +244,15 @@ private:
     uint64_t size_;
 };
 
-std::unique_ptr<Source> open_bin(const std::string& name, std::string* err) {
+// `code`, if given, gets the phal error when the file doesn't open.
+std::unique_ptr<Source> open_bin(const std::string& name, std::string* err, int64_t* code = nullptr) {
     phal_file* f = nullptr;
     const int r = host->file_open(PHAL_ROOT_IMPORTS, name.c_str(), PHAL_OPEN_READ, &f);
     const int64_t size = r == PHAL_OK ? host->file_size(f) : r;
     if (size < 0) {
         if (r == PHAL_OK) host->file_close(f);
         *err = name + ": can't open (error " + std::to_string(size) + ")";
+        if (code) *code = size;
         return nullptr;
     }
     return std::make_unique<PhalSource>(f, static_cast<uint64_t>(size));
@@ -260,17 +262,22 @@ std::unique_ptr<Source> open_bin(const std::string& name, std::string* err) {
 // Logs why a disc can't be used, and fails then.
 int load_disc() {
     std::string err;
-    auto cue_file = open_bin(kDiscPath, &err);
-    if (!cue_file) {
+    int64_t code = PHAL_OK;
+    auto cue_file = open_bin(kDiscPath, &err, &code);
+    if (code == PHAL_ERR_NOT_FOUND) {
         phal_logf(host, PHAL_LOG_INFO, "ps1: no disc (a dump's CUE sheet goes in imports as %s)", kDiscPath);
         return PHAL_OK;
     }
-    std::string text(static_cast<size_t>(std::min<uint64_t>(cue_file->size(), 64 * 1024 + 1)), '\0');
     std::unique_ptr<Disc> disc;
-    if (!cue_file->read(0, text.data(), text.size())) {
-        err = "can't read it";
-    } else if (const auto cue = anqa::ps1::parse_cue(text, &err)) {
-        disc = Disc::open(*cue, open_bin, &err);
+    if (!cue_file) {
+        err = err.substr(err.find(": ") + 2);  // "can't open (error N)": the name is logged below
+    } else {
+        std::string text(static_cast<size_t>(std::min<uint64_t>(cue_file->size(), 64 * 1024 + 1)), '\0');
+        if (!cue_file->read(0, text.data(), text.size())) {
+            err = "can't read it";
+        } else if (const auto cue = anqa::ps1::parse_cue(text, &err)) {
+            disc = Disc::open(*cue, [](const std::string& name, std::string* e) { return open_bin(name, e); }, &err);
+        }
     }
     if (!disc) {
         phal_logf(host, PHAL_LOG_ERROR, "ps1: %s: %s", kDiscPath, err.c_str());

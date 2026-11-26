@@ -42,7 +42,8 @@ enum class Kind { None, Data, Audio };
 
 struct Rig {
     Files files;
-    System sys;
+    std::string log;  // the System's log lines
+    System sys{[](void* rig, const char* line) { static_cast<Rig*>(rig)->log += line + std::string("\n"); }, this};
 
     explicit Rig(Kind kind) {
         if (kind == Kind::Data) {
@@ -312,6 +313,9 @@ void test_xa_sector() {
     CHECK_BYTES(r.call(__LINE__, 0x0E, {0x40}), {0x02});
     uint64_t t = r.start_read(__LINE__, kXaSector - 1) + P;
     CHECK_BYTES(r.expect(__LINE__, t, 1), {0x22});
+    r.sys.run(t + P + 1 - r.now());  // past the XA sector: the buffer still holds the last one delivered
+    r.out(3, 0x80);
+    CHECK(r.data(kDataBytes) == user(kXaSector - 1));
     CHECK_BYTES(r.expect(__LINE__, t + 2 * P, 1), {0x22});
     CHECK_BYTES(r.call(__LINE__, 0x10), {0x00, 0x02, 0x21, 0x02, 0x00, 0x00, 0x08, 0x00});
     CHECK_BYTES(r.call(__LINE__, 0x09), {0x22});
@@ -405,6 +409,57 @@ void test_motor_init_param() {
     CHECK_BYTES(r.call(__LINE__, 0x0F), {0x02, 0x20, 0x00, 0x01, 0x02});
 }
 
+// After Stop, a read spins the motor up, taking a seek's time even without a Setloc to move
+// to; and a Stop still answering when a read starts doesn't stop the motor. GetlocP says
+// where the head is: the sector last read.
+void test_after_stop() {
+    Rig r(Kind::Data);
+    CHECK_BYTES(r.call(__LINE__, 0x0E, {0x00}), {0x02});
+    CHECK_BYTES(r.call(__LINE__, 0x08), {0x02});
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kSeek, 2), {0x00});
+    r.send(0x06);  // ReadN from LBA 0, the motor off
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kAckMotorOff, 3), {0x00});
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kSeek + P, 1), {0x22});
+    CHECK_BYTES(r.call(__LINE__, 0x11), {0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00});  // GetlocP: LBA 0
+
+    CHECK_BYTES(r.call(__LINE__, 0x08), {0x02});  // Stop, then a read before its INT2
+    CHECK_BYTES(r.call(__LINE__, 0x06), {0x02});
+    CHECK_BYTES(r.expect(__LINE__, r.now() + P, 1), {0x22});  // no INT2 before it, the motor on
+    CHECK_BYTES(r.call(__LINE__, 0x11), {0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x02, 0x01});  // LBA 1
+    CHECK_BYTES(r.expect(__LINE__, r.now() + P - Cdrom::kAckMotorOn, 1), {0x22});
+
+    // A seek or Play after Stop spins the motor up too.
+    CHECK_BYTES(r.call(__LINE__, 0x08), {0x02});
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kSeek, 2), {0x00});
+    r.send(0x15);
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kAckMotorOff, 3), {0x00});
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kSeek, 2), {0x02});
+    CHECK_BYTES(r.call(__LINE__, 0x08), {0x02});
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kSeek, 2), {0x00});
+    r.send(0x03);
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kAckMotorOff, 3), {0x00});
+    CHECK_BYTES(r.call(__LINE__, 0x01), {0x82});
+}
+
+// A dump whose file fails mid-read (here, cut short): INT5 with a seek error, and the first
+// failure logged.
+void test_read_error() {
+    Rig r(Kind::Data);
+    CHECK_BYTES(r.call(__LINE__, 0x0E, {0x00}), {0x02});
+    const uint64_t t = r.start_read(__LINE__, 2) + P;
+    CHECK_BYTES(r.expect(__LINE__, t, 1), {0x22});
+    r.files.bytes["data.bin"].resize(4 * kRawSectorBytes);  // sector 3 is now the last
+    CHECK_BYTES(r.expect(__LINE__, t + P, 1), {0x22});
+    CHECK_BYTES(r.expect(__LINE__, t + 2 * P, 5), {0x07, 0x04});
+    r.out(3, 0x80);  // the buffer still holds sector 3
+    CHECK(r.data(kDataBytes) == user(3));
+    CHECK(r.log.find("cdrom: sector 4: ") != std::string::npos);
+
+    r.start_read(__LINE__, 5);  // fails again, logged only once
+    CHECK_BYTES(r.expect(__LINE__, r.now() + Cdrom::kSeek + P, 5), {0x07, 0x04});
+    CHECK_EQ(r.log.find("cdrom:"), r.log.rfind("cdrom:"));
+}
+
 }  // namespace
 
 int main() {
@@ -418,5 +473,7 @@ int main() {
     test_toc_and_seek();
     test_play();
     test_motor_init_param();
+    test_after_stop();
+    test_read_error();
     return check_result();
 }

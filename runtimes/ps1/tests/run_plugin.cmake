@@ -3,7 +3,7 @@
 #         [-DEMULATOR=<command|args>] [-DROM=<rom.bin> -DGOLDEN=<file>] -P run_plugin.cmake
 # EMULATOR runs a cross-built anqa_run (qemu), its arguments separated by "|".
 # Imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one of the
-# wrong size, none, and the stand-in with a filler disc or a CUE sheet without its BIN. With ROM, only that ROM (#86: our own GPU test ROM, never a
+# wrong size, none, and the stand-in with a filler disc, a CUE sheet without its BIN, or one that won't open. With ROM, only that ROM (#86: our own GPU test ROM, never a
 # dump) as the BIOS, its last frame checked against GOLDEN. Skipped without a Vulkan device
 # unless ANQA_REQUIRE_VULKAN=1.
 cmake_minimum_required(VERSION 3.16)
@@ -13,15 +13,18 @@ if(DEFINED ROM)
   file(MAKE_DIRECTORY ${WORK}/rom)
   file(COPY_FILE ${ROM} ${WORK}/rom/ps1-bios.bin)
 endif()
-file(MAKE_DIRECTORY ${WORK}/good ${WORK}/short ${WORK}/none ${WORK}/disc ${WORK}/nobin)
+file(MAKE_DIRECTORY ${WORK}/good ${WORK}/short ${WORK}/none ${WORK}/disc ${WORK}/nobin ${WORK}/link)
 string(REPEAT "A" 524288 bios)
 file(WRITE ${WORK}/good/ps1-bios.bin "${bios}")
 # #87: a disc beside the stand-in BIOS, its one data track 20 sectors of filler bytes (no file
 # system, so no boot EXE); and a CUE sheet whose BIN is missing.
 file(WRITE ${WORK}/disc/ps1-bios.bin "${bios}")
 file(WRITE ${WORK}/nobin/ps1-bios.bin "${bios}")
+file(WRITE ${WORK}/link/ps1-bios.bin "${bios}")
 file(WRITE ${WORK}/disc/ps1-disc.cue "FILE \"track 1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")
 file(WRITE ${WORK}/nobin/ps1-disc.cue "FILE \"missing.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")
+# A CUE sheet that's there but won't open: a link out of the imports root, which the host refuses.
+file(CREATE_LINK ${WORK}/disc/ps1-disc.cue ${WORK}/link/ps1-disc.cue SYMBOLIC)
 string(REPEAT "A" 47040 track)
 file(WRITE "${WORK}/disc/track 1.bin" "${track}")
 string(REPEAT "A" 1000 bios)
@@ -77,3 +80,4 @@ check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
 check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")
 check(disc 0 "ps1: disc ps1-disc.cue: 1 tracks, no boot EXE \\(ISO9660: LBA 16: no data sector sync pattern\\)")
 check(nobin 5 "ps1: ps1-disc.cue: missing.bin: can't open \\(error -2\\)")
+check(link 5 "ps1: ps1-disc.cue: can't open \\(error -[0-9]+\\)")

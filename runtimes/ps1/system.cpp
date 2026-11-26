@@ -7,7 +7,7 @@
 namespace anqa::ps1 {
 
 System::System(LogFn log, void* user, LogFn info)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_), dma_(bus_, irq_, log, user) {
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), dma_(bus_, irq_, log, user) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
     dma_.connect(Dma::Cdrom, &cdrom_);

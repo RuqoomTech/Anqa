@@ -38,7 +38,8 @@ public:
     // an IRQ handler that acknowledges the drive before I_STAT from losing the next edge.
     static constexpr uint64_t kAfterAck = 2000;
 
-    explicit Cdrom(Irq& irq) : irq_(irq) {}
+    // `log` gets the first sector read that fails.
+    explicit Cdrom(Irq& irq, Bus::LogFn log = nullptr, void* user = nullptr) : irq_(irq), log_(log), user_(user) {}
 
     static bool claims(uint32_t reg) { return reg == 0x800; }
     // nullptr: no disc. shortcut: the lid never opens, so a disc is only inserted at reset.
@@ -74,6 +75,9 @@ private:
     bool irq_line() const { return mask_ & flags_ & 0x1F; }
 
     Irq& irq_;
+    Bus::LogFn log_;
+    void* user_;
+    bool read_failed_ = false;  // logged once
     std::unique_ptr<Disc> disc_;
     uint8_t bank_ = 0;
     std::vector<uint8_t> params_;
@@ -90,9 +94,10 @@ private:
     bool motor_ = false, seeking_ = false, seek_pending_ = false;
     uint8_t mode_ = 0, file_ = 0, channel_ = 0;
     uint32_t setloc_ = 0, pos_ = 0;  // Setloc's LBA; the next sector to read or play
+    uint32_t loc_ = 0;               // the head: the sector last read or playing, for GetlocP
     uint32_t play_end_ = 0;          // the end of the track playing, for AutoPause
 
-    std::array<uint8_t, kRawSectorBytes> sector_{};  // the last sector read
+    std::array<uint8_t, kRawSectorBytes> sector_{};  // the last sector delivered with INT1
     bool have_sector_ = false;
     std::array<uint8_t, kRawSectorBytes> data_{};    // the data FIFO: a sector, from data_off_
     uint32_t data_off_ = 0, data_size_ = 0, data_pos_ = 0;
