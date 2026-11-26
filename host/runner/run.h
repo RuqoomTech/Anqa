@@ -24,6 +24,7 @@ struct Options {
     std::string module;  // passed to rt_plugin.load; empty = NULL
     std::string golden;  // a tools/golden/ file to compare the last frame with; empty = none
     std::string imports;  // PHAL_ROOT_IMPORTS for the run; empty = left unset
+    std::string saves;    // PHAL_ROOT_SAVES for the run; empty = left unset
     std::string plugin;
     bool help = false;
 };

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <tuple>
 #include <vector>
 
 namespace anqa_run {
@@ -209,7 +210,7 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
         } else if (arg == "--headless") {
             out->headless = true;
         } else if (arg == "--frames" || arg == "--size" || arg == "--module" || arg == "--golden" ||
-                   arg == "--imports") {
+                   arg == "--imports" || arg == "--saves") {
             if (!has_value) {
                 *error = arg + " needs a value";
                 return false;
@@ -232,7 +233,8 @@ bool parse_args(int argc, char** argv, Options* out, std::string* error) {
                     *error = arg + ": empty path";
                     return false;
                 }
-                (arg == "--module" ? out->module : arg == "--golden" ? out->golden : out->imports) = value;
+                (arg == "--module" ? out->module : arg == "--golden" ? out->golden : arg == "--imports" ? out->imports
+                                                                                     : out->saves) = value;
             }
         } else if (arg.size() > 1 && arg[0] == '-') {
             *error = "unknown option " + arg;
@@ -261,19 +263,25 @@ int run(const Options& o, uint64_t* frames_run) {
         return kExitPlugin;
     }
     const rt_plugin* rt = anqa_plugin_get(plugin);
-    if (!o.imports.empty()) {
-        r = anqa_host_set_root(PHAL_ROOT_IMPORTS, o.imports.c_str());
+    // Unset again on every return, after the plugin is done with them.
+    struct UnsetRoots {
+        bool imports = false, saves = false;
+        ~UnsetRoots() {
+            if (imports) anqa_host_set_root(PHAL_ROOT_IMPORTS, nullptr);
+            if (saves) anqa_host_set_root(PHAL_ROOT_SAVES, nullptr);
+        }
+    } unset_roots;
+    for (const auto& [root, dir, name, set] : {std::tuple{PHAL_ROOT_IMPORTS, &o.imports, "--imports", &unset_roots.imports},
+                                               std::tuple{PHAL_ROOT_SAVES, &o.saves, "--saves", &unset_roots.saves}}) {
+        if (dir->empty()) continue;
+        r = anqa_host_set_root(root, dir->c_str());
         if (r != PHAL_OK) {
-            fail("--imports", r);
+            fail(name, r);
             anqa_plugin_close(plugin);
             return kExitUsage;
         }
+        *set = true;
     }
-    // Unset again on every return, after the plugin is done with it.
-    struct UnsetImports {
-        bool set;
-        ~UnsetImports() { if (set) anqa_host_set_root(PHAL_ROOT_IMPORTS, nullptr); }
-    } unset_imports{!o.imports.empty()};
 
     // Headless means no sound too, unless the caller picked a driver.
     if (o.headless) setenv("SDL_AUDIO_DRIVER", "dummy", 0);

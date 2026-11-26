@@ -11,6 +11,9 @@
 #include "hw/cdrom.h"
 #include "hw/dma.h"
 #include "hw/irq.h"
+#include "hw/memcard.h"
+#include "hw/pad.h"
+#include "hw/sio.h"
 #include "hw/timers.h"
 #include "mem/bus.h"
 
@@ -49,6 +52,9 @@ public:
 
     // The disc in the drive from reset on (#87); nullptr or never called: none.
     void insert_disc(std::unique_ptr<Disc> disc) { cdrom_.insert(std::move(disc)); }
+    Sio& sio() { return sio_; }
+    Pad& pad() { return pad_; }            // on port 1
+    MemoryCard& card() { return card_; }   // in slot 1; port 2 has nothing
 
 private:
     bool io_read(uint32_t reg, uint32_t* v, uint32_t bytes) override;
@@ -65,6 +71,9 @@ private:
     Gpu gpu_;
     Cdrom cdrom_;
     Dma dma_;
+    Sio sio_;
+    Pad pad_;
+    MemoryCard card_;
     bool hblank_ = false, vblank_ = false;
     uint32_t line_ = 0;
     uint64_t frames_ = 0;

@@ -82,6 +82,10 @@ void check_parse() {
     CHECK_EQ(o.imports, std::string("dumps"));
     CHECK(!parse({"--imports", "", "x.so"}, &o, &error));
     CHECK_EQ(error, std::string("--imports: empty path"));
+    CHECK(parse({"--saves", "cards", "x.so"}, &o));
+    CHECK_EQ(o.saves, std::string("cards"));
+    CHECK(!parse({"--saves", "", "x.so"}, &o, &error));
+    CHECK_EQ(error, std::string("--saves: empty path"));
     CHECK(parse({"-", "--headless"}, &o));  // a lone "-" is a file name
     CHECK_EQ(o.plugin, std::string("-"));
 }

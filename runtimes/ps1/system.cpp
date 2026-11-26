@@ -7,10 +7,11 @@
 namespace anqa::ps1 {
 
 System::System(LogFn log, void* user, LogFn info)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), dma_(bus_, irq_, log, user) {
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), dma_(bus_, irq_, log, user), sio_(irq_) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
     dma_.connect(Dma::Cdrom, &cdrom_);
+    sio_.connect(0, &pad_, &card_);
     video(false);
 }
 
@@ -40,9 +41,11 @@ void System::video(bool edges) {
 void System::run_until(uint64_t cycle) {
     while (now() < cycle) {
         // The timers were synced at now() by video() or the write that stopped the last slice.
-        const uint64_t stop = std::min({cycle, next_video_, timers_.next_event(now()), cdrom_.next_event()});
+        const uint64_t stop =
+            std::min({cycle, next_video_, timers_.next_event(now()), cdrom_.next_event(), sio_.next_event()});
         if (stop > now()) cpu_.run(stop - now());
         cdrom_.run(now());
+        sio_.sync(now());
         video(true);
     }
 }
@@ -66,6 +69,10 @@ bool System::io_read(uint32_t reg, uint32_t* v, uint32_t bytes) {
         *v = gpu_.read(reg);
     } else if (Cdrom::claims(reg)) {
         *v = cdrom_.read(bytes);
+    } else if (Sio::claims(reg)) {
+        sio_.sync(now());
+        *v = sio_.read(reg, now());
+        update_interrupt();
     } else {
         return false;
     }
@@ -90,6 +97,10 @@ bool System::io_write(uint32_t reg, uint32_t v, uint32_t bytes) {
     } else if (Cdrom::claims(reg)) {
         cdrom_.write(v, bytes, now());
         cpu_.stop();  // a command or an acknowledge moves the drive's next event
+    } else if (Sio::claims(reg)) {
+        sio_.sync(now());
+        sio_.write(reg, v, bytes, now());
+        cpu_.stop();  // a byte or /ACK may be due sooner: end the slice and look again
     } else {
         return false;
     }
