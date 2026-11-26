@@ -106,4 +106,40 @@ std::optional<ExeHeader> parse_exe(std::span<const uint8_t> file, std::string* e
     return h;
 }
 
+std::optional<BootExe> find_boot_exe(Disc& disc, std::string* err) {
+    const auto iso = Iso9660::open(disc, err);
+    if (!iso) return std::nullopt;
+    BootExe b{};
+    if (const auto entry = iso->find("SYSTEM.CNF", err)) {
+        std::vector<uint8_t> bytes;
+        if (!iso->read(*entry, 4096, &bytes, err)) {
+            *err = "SYSTEM.CNF: " + *err;
+            return std::nullopt;
+        }
+        const auto cnf = parse_system_cnf(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), err);
+        if (!cnf) return std::nullopt;
+        b.cnf = *cnf;
+        b.cnf_found = true;
+    } else {
+        b.cnf_missing = *err;
+    }
+    const auto entry = iso->find(b.cnf.boot, err);
+    if (!entry) {
+        *err = "boot file: " + *err;
+        return std::nullopt;
+    }
+    b.entry = *entry;
+    if (!iso->read(*entry, kRamBytes + kExeHeaderBytes, &b.file, err)) {
+        *err = "boot file: " + *err;
+        return std::nullopt;
+    }
+    const auto h = parse_exe(b.file, err);
+    if (!h) {
+        *err = b.cnf.boot + ": " + *err;
+        return std::nullopt;
+    }
+    b.header = *h;
+    return b;
+}
+
 }  // namespace anqa::ps1

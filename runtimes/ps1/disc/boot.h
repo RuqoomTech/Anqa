@@ -2,11 +2,15 @@
 // From psx-spx. Pure code.
 #pragma once
 
+#include "disc/disc.h"
+#include "disc/iso9660.h"
+
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace anqa::ps1 {
 
@@ -34,5 +38,31 @@ constexpr uint32_t kExeHeaderBytes = 0x800;
 // The header of a PS-X EXE file. Checks the magic, that the code fits the file and the
 // 2 MB of RAM, and that pc is word-aligned.
 std::optional<ExeHeader> parse_exe(std::span<const uint8_t> file, std::string* err);
+
+// The EXE a disc boots (#87): SYSTEM.CNF's BOOT file, or PSX.EXE;1 without SYSTEM.CNF.
+struct BootExe {
+    bool cnf_found;           // false: SYSTEM.CNF is missing, cnf has the defaults
+    std::string cnf_missing;  // why, when it is
+    SystemCnf cnf;
+    IsoEntry entry;
+    std::vector<uint8_t> file;
+    ExeHeader header;
+};
+std::optional<BootExe> find_boot_exe(Disc& disc, std::string* err);
+
+// Whether the CPU at `pc` runs the boot EXE: pc in its load range, in any segment, and the
+// EXE's first 64 words from its entry point in RAM, read by `word(address)`. The BIOS shell
+// runs from RAM in that range too, before it loads the EXE over itself.
+template <class Word>
+bool runs_exe(const BootExe& b, uint32_t pc, Word word) {
+    const ExeHeader& h = b.header;
+    const uint32_t start = h.t_addr & 0x1FFFFFFF, at = pc & 0x1FFFFFFF, entry = (h.pc & 0x1FFFFFFF) - start;
+    if (at < start || at - start >= h.t_size || entry >= h.t_size) return false;
+    for (uint32_t off = entry; off < h.t_size && off < entry + 256; off += 4) {
+        const uint8_t* p = &b.file[kExeHeaderBytes + off];
+        if (word(h.t_addr + off) != (p[0] | p[1] << 8 | p[2] << 16 | uint32_t{p[3]} << 24)) return false;
+    }
+    return true;
+}
 
 }  // namespace anqa::ps1

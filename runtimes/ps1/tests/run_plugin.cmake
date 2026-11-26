@@ -2,8 +2,8 @@
 #   cmake -DANQA_RUN=<anqa_run> -DPLUGIN=<libanqa_runtime_ps1.so> -DWORK=<dir>
 #         [-DEMULATOR=<command|args>] [-DROM=<rom.bin> -DGOLDEN=<file>] -P run_plugin.cmake
 # EMULATOR runs a cross-built anqa_run (qemu), its arguments separated by "|".
-# Three imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one
-# of the wrong size, and none. With ROM, only that ROM (#86: our own GPU test ROM, never a
+# Imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one of the
+# wrong size, none, and the stand-in with a filler disc or a CUE sheet without its BIN. With ROM, only that ROM (#86: our own GPU test ROM, never a
 # dump) as the BIOS, its last frame checked against GOLDEN. Skipped without a Vulkan device
 # unless ANQA_REQUIRE_VULKAN=1.
 cmake_minimum_required(VERSION 3.16)
@@ -13,9 +13,17 @@ if(DEFINED ROM)
   file(MAKE_DIRECTORY ${WORK}/rom)
   file(COPY_FILE ${ROM} ${WORK}/rom/ps1-bios.bin)
 endif()
-file(MAKE_DIRECTORY ${WORK}/good ${WORK}/short ${WORK}/none)
+file(MAKE_DIRECTORY ${WORK}/good ${WORK}/short ${WORK}/none ${WORK}/disc ${WORK}/nobin)
 string(REPEAT "A" 524288 bios)
 file(WRITE ${WORK}/good/ps1-bios.bin "${bios}")
+# #87: a disc beside the stand-in BIOS, its one data track 20 sectors of filler bytes (no file
+# system, so no boot EXE); and a CUE sheet whose BIN is missing.
+file(WRITE ${WORK}/disc/ps1-bios.bin "${bios}")
+file(WRITE ${WORK}/nobin/ps1-bios.bin "${bios}")
+file(WRITE ${WORK}/disc/ps1-disc.cue "FILE \"track 1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")
+file(WRITE ${WORK}/nobin/ps1-disc.cue "FILE \"missing.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")
+string(REPEAT "A" 47040 track)
+file(WRITE "${WORK}/disc/track 1.bin" "${track}")
 string(REPEAT "A" 1000 bios)
 file(WRITE ${WORK}/short/ps1-bios.bin "${bios}")
 
@@ -60,10 +68,12 @@ endif()
 # BIOS ROM's vector, where there are more of them. The first host frame runs half a PS1
 # frame's cycles and the second those due by the host clock (2 frames' worth at most), so 0
 # to 2 VBlanks; ps1_system_test checks exact counts.
-check(good 0 "ps1: BIOS loaded from ps1-bios.bin"
+check(good 0 "ps1: BIOS loaded from ps1-bios.bin" "ps1: no disc \\(a dump's CUE sheet goes in imports as ps1-disc.cue\\)"
   "ps1: [0-2] frames, interpreter ran ([0-9]+) instructions and ([0-9]+) exceptions, ending at pc 0xbfc00180, GPU got 0 GP0 words and 0 GP1 commands")
 if(DEFINED match1 AND (NOT match1 STREQUAL match2 OR match1 LESS 283101))  # unset when skipped
   message(FATAL_ERROR "good: want as many exceptions as instructions, half a frame's worth at least: ${match1}, ${match2}")
 endif()
 check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
 check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")
+check(disc 0 "ps1: disc ps1-disc.cue: 1 tracks, no boot EXE \\(ISO9660: LBA 16: no data sector sync pattern\\)")
+check(nobin 5 "ps1: ps1-disc.cue: missing.bin: can't open \\(error -2\\)")

@@ -1,24 +1,35 @@
 // The PS1 runtime (#83, #84, #85, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. It loads
 // the user's BIOS from the imports root and runs the system (CPU, interrupts, timers, DMA) at
-// the PS1's frame rate, and shows the GPU's display (#86, ADR 0013). It reaches the device
-// only through phal_api.
+// the PS1's frame rate, and shows the GPU's display (#86, ADR 0013). The user's disc dump, if
+// there is one, goes in the CD-ROM drive (#87, ADR 0014). It reaches the device only through
+// phal_api.
+#include "disc/boot.h"
+#include "disc/cue.h"
+#include "disc/disc.h"
 #include "hw/video.h"
 #include "rt_plugin.h"
 #include "system.h"
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace {
 
+using anqa::ps1::BootExe;
+using anqa::ps1::Disc;
 using anqa::ps1::kBiosBytes;
+using anqa::ps1::Source;
 using anqa::ps1::System;
 
 // The user's BIOS dump, at the top of the imports root. For now the user copies it there
 // under this name; the launcher's BIOS import (Phase 3) will name it.
 constexpr const char kBiosPath[] = "ps1-bios.bin";
+// The user's disc dump: its CUE sheet under this name, its BIN files beside it under the names
+// it gives. The launcher's game import (Phase 3) will put them there.
+constexpr const char kDiscPath[] = "ps1-disc.cue";
 // A PS1 frame in nanoseconds: 263 scanlines of 3413 cycles of the NTSC video clock.
 constexpr double kFrameNs = 1e9 * anqa::ps1::kLines * anqa::ps1::kVideoPerLine / 53693175.0;
 constexpr double kCpuHz = 33868800.0;  // the CPU clock, 44100 Hz * 768
@@ -30,6 +41,7 @@ std::unique_ptr<System> ps1;
 bool started;    // whether last_ns is set
 double last_ns;  // the host clock at the last host frame
 double due;      // PS1 cycles owed, the fraction carried over
+std::optional<BootExe> boot_exe;  // the disc's, until the CPU is seen running it
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
@@ -217,6 +229,80 @@ int load_bios() {
     return PHAL_ERR_INVALID;
 }
 
+// A BIN file in the imports root.
+class PhalSource : public Source {
+public:
+    PhalSource(phal_file* f, uint64_t size) : f_(f), size_(size) {}
+    ~PhalSource() override { host->file_close(f_); }
+    uint64_t size() const override { return size_; }
+    bool read(uint64_t offset, void* buf, size_t size) override {
+        return host->file_read_at(f_, offset, buf, size) == static_cast<int64_t>(size);
+    }
+
+private:
+    phal_file* f_;
+    uint64_t size_;
+};
+
+std::unique_ptr<Source> open_bin(const std::string& name, std::string* err) {
+    phal_file* f = nullptr;
+    const int r = host->file_open(PHAL_ROOT_IMPORTS, name.c_str(), PHAL_OPEN_READ, &f);
+    const int64_t size = r == PHAL_OK ? host->file_size(f) : r;
+    if (size < 0) {
+        if (r == PHAL_OK) host->file_close(f);
+        *err = name + ": can't open (error " + std::to_string(size) + ")";
+        return nullptr;
+    }
+    return std::make_unique<PhalSource>(f, static_cast<uint64_t>(size));
+}
+
+// Puts the user's disc in the drive, if there is one; without it the BIOS finds no disc.
+// Logs why a disc can't be used, and fails then.
+int load_disc() {
+    std::string err;
+    auto cue_file = open_bin(kDiscPath, &err);
+    if (!cue_file) {
+        phal_logf(host, PHAL_LOG_INFO, "ps1: no disc (a dump's CUE sheet goes in imports as %s)", kDiscPath);
+        return PHAL_OK;
+    }
+    std::string text(static_cast<size_t>(std::min<uint64_t>(cue_file->size(), 64 * 1024 + 1)), '\0');
+    std::unique_ptr<Disc> disc;
+    if (!cue_file->read(0, text.data(), text.size())) {
+        err = "can't read it";
+    } else if (const auto cue = anqa::ps1::parse_cue(text, &err)) {
+        disc = Disc::open(*cue, open_bin, &err);
+    }
+    if (!disc) {
+        phal_logf(host, PHAL_LOG_ERROR, "ps1: %s: %s", kDiscPath, err.c_str());
+        return PHAL_ERR_INVALID;
+    }
+    boot_exe = anqa::ps1::find_boot_exe(*disc, &err);
+    if (boot_exe) {
+        phal_logf(host, PHAL_LOG_INFO, "ps1: disc %s: %zu tracks, boots %s", kDiscPath, disc->tracks().size(),
+                  boot_exe->cnf.boot.c_str());
+    } else {
+        phal_logf(host, PHAL_LOG_INFO, "ps1: disc %s: %zu tracks, no boot EXE (%s)", kDiscPath, disc->tracks().size(),
+                  err.c_str());
+    }
+    ps1->insert_disc(std::move(disc));
+    return PHAL_OK;
+}
+
+// Logs once when the CPU is seen running the disc's boot EXE (checked each host frame).
+void watch_boot() {
+    if (!boot_exe) return;
+    const uint32_t pc = ps1->cpu().state().pc;
+    const auto word = [](uint32_t addr) {
+        uint32_t v = 0;
+        ps1->bus().read32(addr, &v);
+        return v;
+    };
+    if (!anqa::ps1::runs_exe(*boot_exe, pc, word)) return;
+    phal_logf(host, PHAL_LOG_INFO, "ps1: boot EXE %s running at frame %llu, pc 0x%08x", boot_exe->cnf.boot.c_str(),
+              static_cast<unsigned long long>(ps1->frames()), pc);
+    boot_exe.reset();
+}
+
 int p_init(const phal_api* api) {
     host = api;
     return PHAL_OK;
@@ -226,7 +312,9 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     (void)manifest;
     (void)module_path;  // shortcut: no game module until game packs (#92); the interpreter runs everything
     ps1 = std::make_unique<System>(log_bus, nullptr, log_info);  // the CPU at the BIOS's first instruction
+    boot_exe.reset();
     int r = load_bios();
+    if (r == PHAL_OK) r = load_disc();
     if (r != PHAL_OK) return r;
     started = false;
     due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
@@ -253,6 +341,7 @@ void run_due_cycles() {
 
 int p_run_frame() {
     run_due_cycles();
+    watch_boot();
     int r = screen_configure(ps1->gpu().display_width(), ps1->gpu().display_height());
     phal_frame frame{};
     frame.size = sizeof frame;
@@ -277,6 +366,7 @@ void p_shutdown() {
                   static_cast<unsigned long long>(ps1->gpu().gp1_commands()));
     }
     ps1.reset();
+    boot_exe.reset();
     host = nullptr;
 }
 
