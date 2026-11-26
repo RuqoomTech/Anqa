@@ -12,9 +12,6 @@ constexpr uint32_t kSyncEnable = 1u << 0, kResetAtTarget = 1u << 3, kIrqAtTarget
                    kIrqAtFfff = 1u << 5, kRepeat = 1u << 6, kToggle = 1u << 7, kClock = 1u << 8,
                    kDiv8 = 1u << 9, kNoIrq = 1u << 10, kReachedTarget = 1u << 11, kReachedFfff = 1u << 12;
 constexpr uint64_t kNever = UINT64_MAX;
-// shortcut: the dot clock as for 320-pixel modes (the video clock / 8); the GPU's width (#86)
-// picks the divider.
-constexpr uint64_t kDotDivider = 8;
 
 uint32_t sync_mode(uint32_t mode) { return mode >> 1 & 3; }
 
@@ -22,7 +19,7 @@ uint32_t sync_mode(uint32_t mode) { return mode >> 1 & 3; }
 
 uint64_t Timers::source_ticks(uint32_t n, uint64_t cycle) const {
     const uint32_t mode = t_[n].mode;
-    if (n == 0 && (mode & kClock)) return video_cycles(cycle) / kDotDivider;
+    if (n == 0 && (mode & kClock)) return (video_cycles(cycle) - dot_start_) / dot_divider_;
     if (n == 1 && (mode & kClock)) return kNever;  // HBlank: counted in blank()
     if (n == 2 && (mode & kDiv8)) return cycle / 8;
     return cycle;
@@ -30,7 +27,7 @@ uint64_t Timers::source_ticks(uint32_t n, uint64_t cycle) const {
 
 uint64_t Timers::cycle_of_tick(uint32_t n, uint64_t tick) const {
     const uint32_t mode = t_[n].mode;
-    if (n == 0 && (mode & kClock)) return cpu_cycle_at(tick * kDotDivider);
+    if (n == 0 && (mode & kClock)) return cpu_cycle_at(dot_start_ + tick * dot_divider_);
     if (n == 2 && (mode & kDiv8)) return tick * 8;
     return tick;
 }
@@ -110,6 +107,16 @@ void Timers::sync(uint64_t now) {
         t_[n].ticks = ticks;
         if (d && running(n)) advance(n, d);
     }
+}
+
+void Timers::set_dot_divider(uint32_t divider, uint64_t now) {
+    sync(now);  // counted at the old width up to now
+    // The dot under way when the width changes counts once, when it ends at the new width (or
+    // at once, if it has already lasted that long): dots start from its start from now on.
+    const uint64_t video = video_cycles(now);
+    dot_start_ = video - (video - dot_start_) % dot_divider_;
+    dot_divider_ = divider;
+    if (t_[0].mode & kClock) t_[0].ticks = 0;  // none of the new dots counted yet
 }
 
 void Timers::blank(bool hblank, bool vblank) {

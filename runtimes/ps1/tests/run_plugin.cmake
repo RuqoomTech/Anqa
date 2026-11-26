@@ -1,12 +1,18 @@
 # The PS1 runtime through the plugin loader and anqa_run (#83):
 #   cmake -DANQA_RUN=<anqa_run> -DPLUGIN=<libanqa_runtime_ps1.so> -DWORK=<dir>
-#         [-DEMULATOR=<command|args>] -P run_plugin.cmake
+#         [-DEMULATOR=<command|args>] [-DROM=<rom.bin> -DGOLDEN=<file>] -P run_plugin.cmake
 # EMULATOR runs a cross-built anqa_run (qemu), its arguments separated by "|".
 # Three imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one
-# of the wrong size, and none. Skipped without a Vulkan device unless ANQA_REQUIRE_VULKAN=1.
+# of the wrong size, and none. With ROM, only that ROM (#86: our own GPU test ROM, never a
+# dump) as the BIOS, its last frame checked against GOLDEN. Skipped without a Vulkan device
+# unless ANQA_REQUIRE_VULKAN=1.
 cmake_minimum_required(VERSION 3.16)
 
 file(REMOVE_RECURSE ${WORK})
+if(DEFINED ROM)
+  file(MAKE_DIRECTORY ${WORK}/rom)
+  file(COPY_FILE ${ROM} ${WORK}/rom/ps1-bios.bin)
+endif()
 file(MAKE_DIRECTORY ${WORK}/good ${WORK}/short ${WORK}/none)
 string(REPEAT "A" 524288 bios)
 file(WRITE ${WORK}/good/ps1-bios.bin "${bios}")
@@ -17,7 +23,7 @@ file(WRITE ${WORK}/short/ps1-bios.bin "${bios}")
 # output matches each of the regular expressions after it.
 function(check dir want)
   string(REPLACE "|" ";" emulator "${EMULATOR}")
-  execute_process(COMMAND ${emulator} ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${PLUGIN}
+  execute_process(COMMAND ${emulator} ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${extra} ${PLUGIN}
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE out)
   string(FIND "${out}" "libanqa_runtime_ps1.so: platform ps1, ABI v1" loaded)
   if(loaded EQUAL -1)
@@ -41,6 +47,14 @@ function(check dir want)
     set(match2 "${CMAKE_MATCH_2}" PARENT_SCOPE)
   endforeach()
 endfunction()
+
+if(DEFINED ROM)
+  # The ROM draws in its first few hundred cycles, so both frames show it; the second one is
+  # hashed. anqa_run compares it on lavapipe only (exit 6 if it differs).
+  set(extra --golden ${GOLDEN})
+  check(rom 0 "ps1: BIOS loaded from ps1-bios.bin" "GPU got 15 GP0 words and 4 GP1 commands")
+  return()
+endif()
 
 # The stand-in's words (41414141h) are all reserved instructions: each one an exception to the
 # BIOS ROM's vector, where there are more of them. The first host frame runs half a PS1
