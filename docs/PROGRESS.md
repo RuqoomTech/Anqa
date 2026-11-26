@@ -6,7 +6,7 @@ Read this at the start of every session. Update it at the end of every session.
 Phase 2: PS1 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/3)), PS1 first with Ridge Racer (ADRs 0010 and 0011). Phase 1 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/2)) is complete except the controller check for #45 on the S26 Ultra. Phase 0 is complete.
 
 ## Current task
-PS1 GTE ([#89](https://github.com/RuqoomTech/Anqa/issues/89)), branch `phase2/ps1-gte`, [PR #105](https://github.com/RuqoomTech/Anqa/pull/105) open. #87 merged ([PR #104](https://github.com/RuqoomTech/Anqa/pull/104)).
+PS1 GTE ([#89](https://github.com/RuqoomTech/Anqa/issues/89)), branch `phase2/ps1-gte`, [PR #105](https://github.com/RuqoomTech/Anqa/pull/105) open. #87 merged ([PR #104](https://github.com/RuqoomTech/Anqa/pull/104), as 0cd0168).
 In parallel (owner, 2026-11-26: up to 3 issues at once): #88 pads and memory cards in its own session and worktree. #90 waits for #87, now merged.
 
 ## Done
