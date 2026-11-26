@@ -157,7 +157,7 @@ def check_root(root):
     """Checks the database, datfile and manifests under root. Returns problem lines."""
     try:
         dat = load_dat((root / DAT).read_bytes())
-    except (OSError, ET.ParseError, TypeError, ValueError) as e:
+    except (OSError, ET.ParseError, AttributeError, TypeError, ValueError) as e:
         return [f"{DAT.as_posix()}: {e}"]
     try:
         db = tomllib.loads((root / DB).read_text(encoding="utf-8"))

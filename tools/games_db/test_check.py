@@ -172,6 +172,8 @@ class CheckRootTest(unittest.TestCase):
         self.assertIn("redump-ps1.dat:", check.check_root(self.tree(self.GOOD, dat="<datafile>"))[0])
         bad_size = DAT_XML.replace('size="10"', 'size="ten"')
         self.assertIn("redump-ps1.dat:", check.check_root(self.tree(self.GOOD, dat=bad_size))[0])
+        no_sha1 = DAT_XML.replace(f'sha1="{B}"', '')
+        self.assertIn("redump-ps1.dat:", check.check_root(self.tree(self.GOOD, dat=no_sha1))[0])
         root = self.tree(self.GOOD, [("ridge-racer-ntsc-u.toml", "id = \n")])
         self.assertTrue(check.check_root(root)[0].startswith("ridge-racer-ntsc-u.toml:"))
         self.assertEqual(self.main(root), 1)
