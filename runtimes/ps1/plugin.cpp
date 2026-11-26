@@ -6,6 +6,7 @@
 #include "rt_plugin.h"
 #include "system.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,11 +22,15 @@ constexpr const char kBiosPath[] = "ps1-bios.bin";
 constexpr uint32_t kWidth = 640, kHeight = 480;
 // A PS1 frame in nanoseconds: 263 scanlines of 3413 cycles of the NTSC video clock.
 constexpr double kFrameNs = 1e9 * anqa::ps1::kLines * anqa::ps1::kVideoPerLine / 53693175.0;
-constexpr int kMaxCatchUp = 2;  // PS1 frames a host frame may run when behind
+constexpr double kCpuHz = 33868800.0;  // the CPU clock, 44100 Hz * 768
+constexpr double kFrameCycles = kFrameNs * kCpuHz / 1e9;
+constexpr double kMaxDue = 2 * kFrameCycles;  // a host frame that far behind drops the rest
 
 const phal_api* host;
 std::unique_ptr<System> ps1;
-double next_frame_ns;  // when the next PS1 frame is due
+bool started;    // whether last_ns is set
+double last_ns;  // the host clock at the last host frame
+double due;      // PS1 cycles owed, the fraction carried over
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 
@@ -159,7 +164,8 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     ps1 = std::make_unique<System>(log_bus, nullptr);  // the CPU at the BIOS's first instruction
     int r = load_bios();
     if (r != PHAL_OK) return r;
-    next_frame_ns = 0;  // the first host frame runs one
+    started = false;
+    due = kFrameCycles;  // the first host frame runs a PS1 frame's worth
     const phal_vulkan* pv = host->video_vulkan();
     if (!pv) return PHAL_ERR_STATE;
     r = black_create(*pv);
@@ -167,20 +173,22 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     return r;  // shutdown frees what was made
 }
 
-// PS1 frames run when due by the host clock, so a 120 Hz screen runs one about every second
-// host frame. When the host falls behind, at most kMaxCatchUp run and the rest are dropped.
-void run_due_frames() {
+// Each host frame runs the PS1 cycles due since the last one by the host clock, so a 120 Hz
+// screen runs about half a PS1 frame each time instead of a whole one every second frame.
+// When the host falls behind, at most kMaxDue cycles run and the rest are dropped.
+void run_due_cycles() {
     const double now = static_cast<double>(host->time_ns());
-    if (next_frame_ns == 0) next_frame_ns = now;
-    for (int i = 0; i < kMaxCatchUp && now >= next_frame_ns; ++i) {
-        ps1->run_frame();
-        next_frame_ns += kFrameNs;
-    }
-    if (now >= next_frame_ns) next_frame_ns = now + kFrameNs;
+    if (started) due += (now - last_ns) * kCpuHz / 1e9;
+    started = true;
+    last_ns = now;
+    due = std::min(due, kMaxDue);
+    const auto cycles = static_cast<uint64_t>(due);
+    ps1->run(cycles);
+    due -= static_cast<double>(cycles);
 }
 
 int p_run_frame() {
-    run_due_frames();
+    run_due_cycles();
     phal_frame frame{};
     frame.size = sizeof frame;
     int r = host->video_begin_frame(&frame);

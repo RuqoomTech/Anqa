@@ -43,10 +43,11 @@ function(check dir want)
 endfunction()
 
 # The stand-in's words (41414141h) are all reserved instructions: each one an exception to the
-# BIOS ROM's vector, where there are more of them. PS1 frames run by the host clock, so how
-# many depends on how fast the two host frames come; ps1_system_test checks exact counts.
+# BIOS ROM's vector, where there are more of them. The first host frame runs a PS1 frame's
+# cycles and the second those due by the host clock (2 frames' worth at most), so 1 to 3
+# VBlanks; ps1_system_test checks exact counts.
 check(good 0 "ps1: BIOS loaded from ps1-bios.bin"
-  "ps1: [12] frames, interpreter ran ([0-9]+) instructions and ([0-9]+) exceptions, ending at pc 0xbfc00180, GPU got 0 GP0 words and 0 GP1 commands")
+  "ps1: [1-3] frames, interpreter ran ([0-9]+) instructions and ([0-9]+) exceptions, ending at pc 0xbfc00180, GPU got 0 GP0 words and 0 GP1 commands")
 if(DEFINED match1 AND (NOT match1 STREQUAL match2 OR match1 LESS 500000))  # unset when skipped
   message(FATAL_ERROR "good: want as many exceptions as instructions, a frame's worth at least: ${match1}, ${match2}")
 endif()
