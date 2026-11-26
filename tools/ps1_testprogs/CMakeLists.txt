@@ -66,10 +66,16 @@ anqa_ps1_program(cpu_exceptions SOURCES ${_dir}/programs/cpu_exceptions.S)
 anqa_ps1_program(hw_timers SOURCES ${_dir}/programs/hw_timers.S)
 anqa_ps1_program(hw_irq SOURCES ${_dir}/programs/hw_irq.S)
 anqa_ps1_program(hw_dma SOURCES ${_dir}/programs/hw_dma.S)
+anqa_ps1_program(gpu_shapes SOURCES ${_dir}/programs/gpu_shapes.c)
+anqa_ps1_program(gpu_textures SOURCES ${_dir}/programs/gpu_textures.c)
+anqa_ps1_program(gpu_blend SOURCES ${_dir}/programs/gpu_blend.c)
+anqa_ps1_program(gpu_transfer SOURCES ${_dir}/programs/gpu_transfer.c)
 
 add_test(NAME ps1_exe_header COMMAND ${Python3_EXECUTABLE} ${_dir}/check_exe.py ${ANQA_PS1_EXES})
-# Every program run on the whole system, its results checked (#84, #85).
+# Every program run on the whole system, its results checked (#84, #85), and the GPU
+# programs' displays against their golden hashes (#86).
 add_test(NAME ps1_programs COMMAND ps1_system_test ${ANQA_PS1_RUNS})
+set_tests_properties(ps1_programs PROPERTIES ENVIRONMENT ANQA_GOLDEN_DIR=${CMAKE_SOURCE_DIR}/tools/golden)
 add_test(NAME ps1_testprogs_tests
   COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${_dir} -p "test_*.py")
 
@@ -85,3 +91,30 @@ add_custom_command(OUTPUT ${_cases}.bin
   COMMENT "PS1 decoder cases" VERBATIM)
 add_custom_target(ps1_mips_cases ALL DEPENDS ${_cases}.bin)
 add_test(NAME ps1_mips_cases COMMAND ps1_mips_test ${_cases}.bin ${_cases_src})
+
+# The plugin test's boot ROM (#86): our own code at BFC00000h, padded to 512 KiB, run as the
+# BIOS by anqa_run; its last frame must match tools/golden/ps1_gpu_rom.txt (on lavapipe).
+set(_rom ${CMAKE_CURRENT_BINARY_DIR}/gpu_rom)
+add_custom_command(OUTPUT ${_rom}.bin
+  BYPRODUCTS ${_rom}.o ${_rom}.elf
+  COMMAND ${CMAKE_COMMAND} -E rm -f ${_rom}.bin
+  COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -c ${_dir}/rom/gpu_rom.S -o ${_rom}.o
+  COMMAND ${ANQA_LD_LLD} -T ${_dir}/rom/rom.ld -o ${_rom}.elf ${_rom}.o
+  COMMAND ${Python3_EXECUTABLE} ${_dir}/lint.py --objdump ${ANQA_LLVM_OBJDUMP} ${_rom}.elf
+  COMMAND ${ANQA_LLVM_OBJCOPY} -O binary ${_rom}.elf ${_rom}.bin
+  DEPENDS ${_dir}/rom/gpu_rom.S ${_dir}/rom/rom.ld ${_dir}/lint.py ${CMAKE_CURRENT_LIST_FILE}
+  COMMENT "PS1 GPU test ROM" VERBATIM)
+add_custom_target(ps1_gpu_rom ALL DEPENDS ${_rom}.bin)
+string(REPLACE ";" "|" _emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")
+add_test(NAME ps1_runtime_rom
+  COMMAND ${CMAKE_COMMAND} -DANQA_RUN=$<TARGET_FILE:anqa_run> -DPLUGIN=$<TARGET_FILE:anqa_runtime_ps1>
+    -DEMULATOR=${_emulator} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rom_test -DROM=${_rom}.bin
+    -DGOLDEN=${CMAKE_SOURCE_DIR}/tools/golden/ps1_gpu_rom.txt
+    -P ${CMAKE_SOURCE_DIR}/runtimes/ps1/tests/run_plugin.cmake)
+set_tests_properties(ps1_runtime_rom PROPERTIES TIMEOUT 120
+  SKIP_REGULAR_EXPRESSION "ps1 plugin test: skipped" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
+# ps1_shot on the same ROM must print the same hash: the GPU's software display is what the
+# plugin's Vulkan upload shows.
+add_test(NAME ps1_shot_rom COMMAND ps1_shot ${_rom}.bin 1 ${CMAKE_CURRENT_BINARY_DIR}/gpu_rom.ppm)
+file(STRINGS ${CMAKE_SOURCE_DIR}/tools/golden/ps1_gpu_rom.txt _rom_hash REGEX "^[0-9a-f]+$")
+set_tests_properties(ps1_shot_rom PROPERTIES PASS_REGULAR_EXPRESSION "ps1_shot: 320x240 hash ${_rom_hash}")

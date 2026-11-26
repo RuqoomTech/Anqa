@@ -1,0 +1,4 @@
+# ps1_runtime_rom (#86): anqa_run's last frame (320x240 RGBA8) of tools/ps1_testprogs/rom/gpu_rom.S,
+# FNV-1a 64 of its pixels. Compared on lavapipe only (anqa_run, ADR 0008), but the pixels are
+# the GPU's software display (ADR 0013): the same hash as the ROM's display on the bare system.
+c6aff6f96075f3b0
