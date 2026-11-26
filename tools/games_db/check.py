@@ -21,27 +21,33 @@ NEEDS_MANIFEST = {"boots", "playable"}
 REQUIRED = {"id", "title", "region", "redump", "status"}
 KEYS = REQUIRED | {"serials", "notes"}
 ID_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-SERIAL_RE = re.compile(r"[A-Z]{4}-[0-9]{5}")
+# Most PS1 serials are four letters and five digits; a few (educational discs) are three and six.
+SERIAL_RE = re.compile(r"[A-Z]{3,4}-[0-9]{5,6}")
+SHA1_RE = re.compile(r"[0-9a-f]{40}")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
 def load_dat(text):
     """Redump datfile XML -> {game name: {(file, size, sha1), ...}}."""
     games = {}
     for g in ET.fromstring(text).iter("game"):
-        games[g.get("name")] = {(r.get("name"), int(r.get("size")), r.get("sha1")) for r in g.iter("rom")}
+        games[g.get("name")] = {(r.get("name"), int(r.get("size")), r.get("sha1").lower()) for r in g.iter("rom")}
     return games
 
 
 def dump_files(manifest):
-    """The manifest's [[dump]] entries as {(file, size, sha1)}, or None if any is malformed."""
+    """The manifest's [[dump]] entries as {(file, size, sha1)}, or None if any is malformed
+    (each needs file, size, sha1 and sha256)."""
     dumps = manifest.get("dump")
     if not isinstance(dumps, list) or not dumps:
         return None
     files = set()
     for d in dumps:
-        if not isinstance(d, dict) or not isinstance(d.get("file"), str) or not isinstance(d.get("size"), int) \
-                or not isinstance(d.get("sha1"), str):
+        if not isinstance(d, dict) or not isinstance(d.get("file"), str) or type(d.get("size")) is not int:
             return None
+        for key, pattern in (("sha1", SHA1_RE), ("sha256", SHA256_RE)):
+            if not isinstance(d.get(key), str) or not pattern.fullmatch(d[key].lower()):
+                return None
         files.add((d["file"], d["size"], d["sha1"].lower()))
     return files
 
@@ -100,7 +106,7 @@ def check_games(games, manifests, dat):
                 s = []
             for serial in s:
                 if not isinstance(serial, str) or not SERIAL_RE.fullmatch(serial):
-                    problems.append(f"{where}: serial {serial!r} is not like SLUS-01234")
+                    problems.append(f"{where}: serial {serial!r} is not like SLUS-01234 (or ABC-123456)")
                 elif serial in serials:
                     problems.append(f"{where}: serial {serial} already used by {serials[serial]}")
                 else:
@@ -119,7 +125,7 @@ def check_games(games, manifests, dat):
         if redump is not None:
             files = dump_files(m)
             if files is None:
-                problems.append(f"{where}: every manifest [[dump]] needs file, size and sha1")
+                problems.append(f"{where}: every manifest [[dump]] needs file, size, sha1 and sha256")
             elif files != dat[redump]:
                 problems.append(f"{where}: the manifest's dump files, sizes and sha1s differ from Redump's {redump!r}")
 

@@ -25,9 +25,12 @@ SHA-1.
 ## Decision
 - **The owner chose Redump (2026-11-25).** Its PS1 datfile is kept as downloaded (header
   and version included) in `manifests/db/redump-ps1.dat`, from
-  `http://redump.org/datfile/psx/`. Updating it is a PR that replaces the file and runs the
-  check. It sits outside `third_party/` because it is data, not code we build; the license
-  audit, which needs a license file in each `third_party/` directory, doesn't see it.
+  `http://redump.org/datfile/psx/` (version 2026-06-15 11-55-46, SHA-256
+  `0d5cffb7feb15aa4297ccaf722c62d2b08f17eb859d6ab7890088d481bf8a18e`, the same as the .dat in
+  Redump's zip; `.gitattributes` keeps its CRLF line endings). Updating it is a PR that
+  replaces the file and runs the check. It sits outside `third_party/` because it is data,
+  not code we build; the license audit, which needs a license file in each `third_party/`
+  directory, doesn't see it.
 - **This is an exception to ADR 0001's license list:** Redump publishes no license, so its
   data is used without one. Legal counsel must review it before any public release
   (PLAN.md, Open decisions), together with whether the app may ship it.

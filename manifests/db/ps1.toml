@@ -8,7 +8,8 @@
 # region   NTSC-U | NTSC-J | PAL
 # redump   the game's name in redump-ps1.dat; the manifest's [[dump]] files, sizes and
 #          sha1s must equal that entry's
-# serials  optional, one per disc, from the BOOT line of SYSTEM.CNF as ps1_info prints it:
+# serials  optional, one per disc (ABCD-12345, or ABC-123456 on a few educational discs),
+#          from the BOOT line of SYSTEM.CNF as ps1_info prints it:
 #          drop the path and ";1", "_" becomes "-", drop the "." (cdrom:\SLUS_012.34;1 is SLUS-01234)
 # status   untested | boots (reaches the title screen) | playable (start to finish on the
 #          S26 Ultra). boots and playable need the manifest

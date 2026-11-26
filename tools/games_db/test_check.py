@@ -8,23 +8,24 @@ from pathlib import Path
 
 import check
 
+A, B, C, H = "a" * 40, "b" * 40, "c" * 40, "d" * 64
 DAT_XML = """<?xml version="1.0"?>
 <datafile>
   <header><name>test</name></header>
   <game name="Ridge Racer (USA)">
     <category>Games</category>
-    <rom name="Ridge Racer (USA).cue" size="10" crc="0" md5="0" sha1="aa"/>
-    <rom name="Ridge Racer (USA) (Track 01).bin" size="2352" crc="0" md5="0" sha1="bb"/>
+    <rom name="Ridge Racer (USA).cue" size="10" crc="0" md5="0" sha1="SHA1A"/>
+    <rom name="Ridge Racer (USA) (Track 01).bin" size="2352" crc="0" md5="0" sha1="SHA1B"/>
   </game>
   <game name="Tekken (USA)">
-    <rom name="Tekken (USA).cue" size="5" crc="0" md5="0" sha1="cc"/>
+    <rom name="Tekken (USA).cue" size="5" crc="0" md5="0" sha1="SHA1C"/>
   </game>
 </datafile>
-"""
+""".replace("SHA1A", A.upper()).replace("SHA1B", B).replace("SHA1C", C)
 DAT = check.load_dat(DAT_XML)
 RR = "ridge-racer-ntsc-u"
-DUMPS = [{"file": "Ridge Racer (USA).cue", "format": "cue", "size": 10, "sha1": "aa"},
-         {"file": "Ridge Racer (USA) (Track 01).bin", "format": "cue", "size": 2352, "sha1": "BB"}]
+DUMPS = [{"file": "Ridge Racer (USA).cue", "format": "cue", "size": 10, "sha1": A, "sha256": H},
+         {"file": "Ridge Racer (USA) (Track 01).bin", "format": "cue", "size": 2352, "sha1": B.upper(), "sha256": H}]
 MANIFEST = {"id": RR, "platform": "ps1", "title": "Ridge Racer", "region": "NTSC-U", "dump": DUMPS}
 
 
@@ -42,9 +43,9 @@ def manifest(**over):
 
 
 class LoadDatTest(unittest.TestCase):
-    def test_files_sizes_and_sha1s(self):
+    def test_files_sizes_and_lowercase_sha1s(self):
         self.assertEqual(DAT["Ridge Racer (USA)"],
-                         {("Ridge Racer (USA).cue", 10, "aa"), ("Ridge Racer (USA) (Track 01).bin", 2352, "bb")})
+                         {("Ridge Racer (USA).cue", 10, A), ("Ridge Racer (USA) (Track 01).bin", 2352, B)})
         self.assertEqual(len(DAT), 2)
 
 
@@ -98,6 +99,9 @@ class CheckGamesTest(unittest.TestCase):
         self.assertOne([game(serials=["SCUS-943.00"])], "is not like")
         self.assertOne([game(serials=["SCUS_94300"])], "is not like")
         self.assertOne([game(serials=["scus-94300"])], "is not like")
+        self.assertOne([game(serials=["SC-94300"])], "is not like")
+        self.assertOne([game(serials=["SCUS-9430"])], "is not like")
+        self.assertEqual(self.problems([game(serials=["LSP-990121"])]), [])
         self.assertOne([game(), game(id="z", redump="Tekken (USA)")], "serial SCUS-94300 already used by " + RR)
         self.assertOne([game(serials=["SLUS-00001", "SLUS-00001"])], "already used")
         self.assertEqual(self.problems([game(serials=["SLUS-00001", "SLUS-00002"])]), [])
@@ -113,12 +117,17 @@ class CheckGamesTest(unittest.TestCase):
         self.assertOne([game()], "platform is 'ps2'", manifest(platform="ps2"))
 
     def test_manifest_dump_must_match_redump(self):
-        self.assertOne([game()], "needs file, size and sha1", manifest(dump=[]))
-        self.assertOne([game()], "needs file, size and sha1", manifest(dump=[dict(DUMPS[0], sha1=None)]))
-        self.assertOne([game()], "needs file, size and sha1", manifest(dump=[{k: v for k, v in DUMPS[0].items() if k != "sha1"}]))
+        bad = "needs file, size, sha1 and sha256"
+        self.assertOne([game()], bad, manifest(dump=[]))
+        self.assertOne([game()], bad, manifest(dump=[dict(DUMPS[0], sha1=None)]))
+        for key in ("file", "size", "sha1", "sha256"):
+            self.assertOne([game()], bad, manifest(dump=[{k: v for k, v in DUMPS[0].items() if k != key}, DUMPS[1]]))
+        self.assertOne([game()], bad, manifest(dump=[dict(DUMPS[0], size=True), DUMPS[1]]))
+        self.assertOne([game()], bad, manifest(dump=[dict(DUMPS[0], sha1="aa"), DUMPS[1]]))
+        self.assertOne([game()], bad, manifest(dump=[dict(DUMPS[0], sha256="<from tools/hash_dump.py>"), DUMPS[1]]))
         self.assertOne([game()], "differ from Redump's", manifest(dump=DUMPS[:1]))
         self.assertOne([game()], "differ from Redump's", manifest(dump=[DUMPS[0], dict(DUMPS[1], size=2353)]))
-        self.assertOne([game()], "differ from Redump's", manifest(dump=[DUMPS[0], dict(DUMPS[1], sha1="bc")]))
+        self.assertOne([game()], "differ from Redump's", manifest(dump=[DUMPS[0], dict(DUMPS[1], sha1=C)]))
         self.assertOne([game()], "differ from Redump's", manifest(dump=[DUMPS[0], dict(DUMPS[1], file="x.bin")]))
 
     def test_every_ps1_manifest_has_an_entry(self):
@@ -132,8 +141,8 @@ class CheckRootTest(unittest.TestCase):
     GOOD = ('[[game]]\nid = "ridge-racer-ntsc-u"\ntitle = "Ridge Racer"\nregion = "NTSC-U"\n'
             'redump = "Ridge Racer (USA)"\nstatus = "boots"\n')
     MANIFEST_TOML = ('id = "ridge-racer-ntsc-u"\nplatform = "ps1"\ntitle = "Ridge Racer"\nregion = "NTSC-U"\n'
-                     '[[dump]]\nfile = "Ridge Racer (USA).cue"\nsize = 10\nsha1 = "aa"\n'
-                     '[[dump]]\nfile = "Ridge Racer (USA) (Track 01).bin"\nsize = 2352\nsha1 = "bb"\n')
+                     f'[[dump]]\nfile = "Ridge Racer (USA).cue"\nsize = 10\nsha1 = "{A}"\nsha256 = "{H}"\n'
+                     f'[[dump]]\nfile = "Ridge Racer (USA) (Track 01).bin"\nsize = 2352\nsha1 = "{B}"\nsha256 = "{H}"\n')
 
     def tree(self, db, manifests=(), dat=DAT_XML):
         tmp = tempfile.TemporaryDirectory()

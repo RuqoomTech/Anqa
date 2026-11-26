@@ -35,12 +35,12 @@ endif()
 
 # Host-side tool checks (ADR 0001). Not run for cross builds.
 if(NOT CMAKE_CROSSCOMPILING)
-  find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+  find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)  # 3.11: tomllib (tools/games_db)
   add_test(NAME license_audit_tests
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/license_audit -p "test_*.py")
   add_test(NAME license_audit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/license_audit/run.py --root ${CMAKE_SOURCE_DIR})
-  # PS1 game database (ADR 0012): check.py needs Python 3.11 for tomllib.
+  # PS1 game database (ADR 0012).
   add_test(NAME games_db_tests
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/games_db -p "test_*.py")
   add_test(NAME games_db
