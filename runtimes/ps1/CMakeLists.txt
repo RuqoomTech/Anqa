@@ -23,3 +23,37 @@ target_include_directories(ps1_mips_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)
 target_link_libraries(ps1_mips_test PRIVATE anqa_ps1_cpu)
 target_compile_options(ps1_mips_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_mips_test COMMAND ps1_mips_test)
+
+# The memory bus (#83).
+add_library(anqa_ps1_mem STATIC mem/bus.cpp)
+target_include_directories(anqa_ps1_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(anqa_ps1_mem PRIVATE -Wall -Wextra -Werror)
+set_target_properties(anqa_ps1_mem PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)  # nothing exported from the runtime .so
+
+add_executable(ps1_bus_test tests/bus_test.cpp)
+target_include_directories(ps1_bus_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_link_libraries(ps1_bus_test PRIVATE anqa_ps1_mem)
+target_compile_options(ps1_bus_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME ps1_bus_test COMMAND ps1_bus_test)
+
+# The runtime itself (#83): libanqa_runtime_ps1.so, platform "ps1". Like every runtime it
+# builds against host/include only and never links anqa_host.
+add_library(anqa_runtime_ps1 MODULE plugin.cpp)
+target_include_directories(anqa_runtime_ps1 PRIVATE ${CMAKE_SOURCE_DIR}/host/include)
+target_link_libraries(anqa_runtime_ps1 PRIVATE anqa_ps1_mem)
+target_compile_options(anqa_runtime_ps1 PRIVATE -Wall -Wextra -Werror)
+set_target_properties(anqa_runtime_ps1 PROPERTIES CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON)  # only rt_get_plugin (RT_EXPORT)
+
+if(NOT ANDROID)  # anqa_run is Linux only
+  # ctest adds the cross build's emulator (qemu) only to a target command, so the script gets
+  # it too, joined with "|" so the list stays one argument.
+  string(REPLACE ";" "|" _emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")
+  add_test(NAME ps1_runtime_plugin
+    COMMAND ${CMAKE_COMMAND} -DANQA_RUN=$<TARGET_FILE:anqa_run> -DPLUGIN=$<TARGET_FILE:anqa_runtime_ps1>
+      -DEMULATOR=${_emulator} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/plugin_test
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_plugin.cmake)
+  set_tests_properties(ps1_runtime_plugin PROPERTIES TIMEOUT 120
+    SKIP_REGULAR_EXPRESSION "ps1 plugin test: skipped" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")
+endif()

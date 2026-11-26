@@ -78,6 +78,10 @@ void check_parse() {
     CHECK_EQ(error, std::string("--golden: empty path"));
     CHECK(!parse({"x.so", "--golden"}, &o, &error));
     CHECK_EQ(error, std::string("--golden needs a value"));
+    CHECK(parse({"--imports", "dumps", "x.so"}, &o));
+    CHECK_EQ(o.imports, std::string("dumps"));
+    CHECK(!parse({"--imports", "", "x.so"}, &o, &error));
+    CHECK_EQ(error, std::string("--imports: empty path"));
     CHECK(parse({"-", "--headless"}, &o));  // a lone "-" is a file name
     CHECK_EQ(o.plugin, std::string("-"));
 }
@@ -141,6 +145,11 @@ int main() {
     uint64_t frames = 99;
     // A plugin that isn't there fails before the host starts anything.
     CHECK_EQ(run("missing", 1, &frames), anqa_run::kExitPlugin);
+    CHECK_EQ(frames, uint64_t{0});
+    // An --imports directory that isn't there: a usage error, before video starts.
+    anqa_run::Options bad_imports = options(fixture("ok"), 1);
+    bad_imports.imports = "/nonexistent/imports";
+    CHECK_EQ(anqa_run::run(bad_imports, &frames), anqa_run::kExitUsage);
     CHECK_EQ(frames, uint64_t{0});
 
     const int first = run("ok", 60, &frames);
