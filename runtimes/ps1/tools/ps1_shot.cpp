@@ -1,20 +1,33 @@
-// ps1_shot <bios.bin> <frames> <out.ppm> (#86): runs a BIOS image on the bare system for that
-// many frames (to each VBlank) and writes the GPU's display as a PPM, printing its size and
-// its golden hash (FNV-1a 64 of the RGBA8 pixels, as anqa_run --golden prints).
-// A real BIOS's screen is Sony's: keep its image local, never commit or post it.
+// ps1_shot [--disc <dump.cue>] <bios.bin> <frames> <out.ppm> (#86, #87): runs a BIOS image on
+// the bare system for that many frames (to each VBlank) and writes the GPU's display as a PPM,
+// printing its size and its golden hash (FNV-1a 64 of the RGBA8 pixels, as anqa_run --golden
+// prints). With --disc the dump is in the drive, and the frame where the CPU first runs its
+// boot EXE is printed.
+// A real BIOS's screen is Sony's and a game's is its publisher's: keep the image local, never
+// commit or post it.
+#include "disc/boot.h"
 #include "golden.h"
 #include "system.h"
+#include "tools/open_cue.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
 int main(int argc, char** argv) {
+    const char* cue = nullptr;
+    if (argc == 6 && std::strcmp(argv[1], "--disc") == 0) {
+        cue = argv[2];
+        argv += 2;
+        argc -= 2;
+    }
     if (argc != 4) {
-        std::fprintf(stderr, "usage: ps1_shot <bios.bin> <frames> <out.ppm>\n");
+        std::fprintf(stderr, "usage: ps1_shot [--disc <dump.cue>] <bios.bin> <frames> <out.ppm>\n");
         return 2;
     }
     std::ifstream in(argv[1], std::ios::binary);
@@ -25,7 +38,35 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "ps1_shot: %s: %s\n", argv[1], in ? err.c_str() : "can't read it");
         return 1;
     }
-    for (long n = std::strtol(argv[2], nullptr, 10); n > 0; --n) sys.run_frame();
+    std::optional<anqa::ps1::BootExe> exe;
+    if (cue) {
+        auto disc = anqa::ps1::open_cue(cue, &err);
+        if (!disc) {
+            std::fprintf(stderr, "ps1_shot: %s\n", err.c_str());
+            return 1;
+        }
+        if (const auto boot = anqa::ps1::find_boot_exe(*disc, &err)) {
+            exe = std::move(*boot);
+        } else {
+            std::printf("ps1_shot: the disc has no boot EXE: %s\n", err.c_str());
+        }
+        sys.insert_disc(std::move(disc));
+    }
+    const long frames = std::strtol(argv[2], nullptr, 10);
+    bool booted = false;
+    for (long n = 1; n <= frames; ++n) {
+        sys.run_frame();
+        const auto word = [&](uint32_t addr) {
+            uint32_t v = 0;
+            sys.bus().read32(addr, &v);
+            return v;
+        };
+        if (exe && !booted && anqa::ps1::runs_exe(*exe, sys.cpu().state().pc, word)) {
+            booted = true;
+            std::printf("ps1_shot: boot EXE running at frame %ld, pc 0x%08x\n", n, sys.cpu().state().pc);
+        }
+    }
+    if (exe && !booted) std::printf("ps1_shot: the boot EXE didn't run, pc 0x%08x\n", sys.cpu().state().pc);
 
     const anqa::ps1::Gpu& gpu = sys.gpu();
     const uint32_t w = gpu.display_width(), h = gpu.display_height();

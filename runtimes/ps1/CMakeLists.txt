@@ -52,8 +52,8 @@ target_compile_options(ps1_cpu_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_cpu_test COMMAND ps1_cpu_test)
 
 # The devices and the system that runs them with the CPU (#85).
-add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp gpu/gpu.cpp gpu/raster.cpp)
-target_link_libraries(anqa_ps1_system PUBLIC anqa_ps1_interp)
+add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp hw/cdrom.cpp gpu/gpu.cpp gpu/raster.cpp)
+target_link_libraries(anqa_ps1_system PUBLIC anqa_ps1_interp anqa_ps1_disc)
 target_compile_options(anqa_ps1_system PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_ps1_system PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
@@ -72,6 +72,13 @@ target_include_directories(ps1_gpu_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests) 
 target_link_libraries(ps1_gpu_test PRIVATE anqa_ps1_system)
 target_compile_options(ps1_gpu_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_gpu_test COMMAND ps1_gpu_test)
+
+# The CD-ROM controller (#87) on synthetic discs.
+add_executable(ps1_cdrom_test tests/cdrom_test.cpp)
+target_include_directories(ps1_cdrom_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_link_libraries(ps1_cdrom_test PRIVATE anqa_ps1_system)
+target_compile_options(ps1_cdrom_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME ps1_cdrom_test COMMAND ps1_cdrom_test)
 
 # The runtime itself (#83): libanqa_runtime_ps1.so, platform "ps1". Like every runtime it
 # builds against host/include only and never links anqa_host.

@@ -69,7 +69,7 @@ bool Bus::access(uint32_t addr, void* v, uint32_t size, bool write) {
                 if (write) {
                     std::memcpy(&word, v, size);
                     if (devices_->io_write(reg, word << shift, bytes)) return true;
-                } else if (devices_->io_read(reg, &word)) {
+                } else if (devices_->io_read(reg, &word, bytes)) {
                     word >>= shift;
                     std::memcpy(v, &word, size);
                     return true;

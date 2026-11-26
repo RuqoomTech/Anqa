@@ -10,6 +10,7 @@
 #include "disc/cue.h"
 #include "disc/disc.h"
 #include "disc/iso9660.h"
+#include "synth_disc.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -19,158 +20,10 @@
 #include <vector>
 
 using namespace anqa::ps1;
+using namespace anqa::ps1::synth;
 using namespace std::literals;
 
 namespace {
-
-using Bytes = std::vector<uint8_t>;
-
-uint8_t bcd(unsigned v) { return static_cast<uint8_t>(v / 10 << 4 | v % 10); }
-
-void put16(uint8_t* p, uint16_t v) { p[0] = v & 0xFF, p[1] = v >> 8, p[2] = v >> 8, p[3] = v & 0xFF; }  // both-endian
-void put32(uint8_t* p, uint32_t v) {
-    for (int i = 0; i < 4; i++) p[i] = static_cast<uint8_t>(v >> 8 * i), p[7 - i] = static_cast<uint8_t>(v >> 8 * i);
-}
-void le32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = static_cast<uint8_t>(v >> 8 * i); }
-
-// A raw Mode 2 Form 1 sector (or Form 2, or Mode 1) holding `user` at disc LBA `lba`.
-Bytes data_sector(uint32_t lba, const uint8_t* user, int mode = 2, bool form2 = false) {
-    Bytes s(kRawSectorBytes, 0);
-    s[0] = 0;
-    std::memset(&s[1], 0xFF, 10);
-    const Msf m = lba_to_msf(lba);
-    s[12] = bcd(m.m), s[13] = bcd(m.s), s[14] = bcd(m.f), s[15] = static_cast<uint8_t>(mode);
-    if (mode == 1) {
-        std::memcpy(&s[16], user, kDataBytes);
-    } else {
-        const uint8_t sub = form2 ? 0x20 : 0x08;
-        s[16] = s[20] = 0, s[17] = s[21] = 0, s[18] = s[22] = sub, s[19] = s[23] = 0;
-        std::memcpy(&s[24], user, kDataBytes);
-    }
-    return s;
-}
-
-// An audio sector whose every byte says which track and sector it is.
-Bytes audio_sector(int track, uint32_t n) {
-    Bytes s(kRawSectorBytes);
-    for (size_t i = 0; i < s.size(); i++) s[i] = static_cast<uint8_t>(track * 16 + n + i);
-    return s;
-}
-
-// Builds the ISO9660 volume, sector by sector, as 2048-byte user data.
-struct IsoBuilder {
-    std::vector<Bytes> sectors;
-    IsoBuilder() : sectors(40, Bytes(kDataBytes, 0)) {}
-
-    static void record(Bytes& sec, size_t& off, const std::string& name, uint32_t lba, uint32_t size, bool dir) {
-        const size_t len = (33 + name.size() + 1) & ~size_t{1};
-        if (off + len > kDataBytes) std::abort();  // records never cross a sector
-        uint8_t* r = &sec[off];
-        r[0] = static_cast<uint8_t>(len);
-        put32(r + 2, lba);
-        put32(r + 10, size);
-        r[25] = dir ? 0x02 : 0;
-        put16(r + 28, 1);
-        r[32] = static_cast<uint8_t>(name.size());
-        std::memcpy(r + 33, name.data(), name.size());
-        off += len;
-    }
-
-    // Root at 18-19, SUB at 20, SYSTEM.CNF at 21, BIG.BIN at 22-24, BOOT.EXE at 25-26.
-    void build(const std::string& cnf, const Bytes& exe, int fillers = 40) {
-        Bytes& pvd = sectors[16];
-        pvd[0] = 1;
-        std::memcpy(&pvd[1], "CD001", 5);
-        pvd[6] = 1;
-        put16(&pvd[128], 2048);
-        size_t off = 156;
-        record(pvd, off, std::string(1, '\0'), 18, 2 * kDataBytes, true);
-        Bytes& term = sectors[17];
-        term[0] = 255;
-        std::memcpy(&term[1], "CD001", 5);
-
-        size_t r = 0;
-        record(sectors[18], r, std::string(1, '\0'), 18, 2 * kDataBytes, true);
-        record(sectors[18], r, std::string(1, '\1'), 18, 2 * kDataBytes, true);
-        if (!cnf.empty()) record(sectors[18], r, "SYSTEM.CNF;1", 21, static_cast<uint32_t>(cnf.size()), false);
-        record(sectors[18], r, "SUB", 20, kDataBytes, true);
-        for (int i = 0; i < fillers; i++) {  // fill the first sector so BOOT.EXE lands in the second
-            char name[16];
-            std::snprintf(name, sizeof name, "F%02d.BIN;1", i);
-            record(sectors[18], r, name, 21, 1, false);
-        }
-        size_t r2 = 0;
-        record(sectors[19], r2, "BOOT.EXE;1", 25, static_cast<uint32_t>(exe.size()), false);
-
-        size_t s = 0;
-        record(sectors[20], s, std::string(1, '\0'), 20, kDataBytes, true);
-        record(sectors[20], s, std::string(1, '\1'), 18, 2 * kDataBytes, true);
-        record(sectors[20], s, "BIG.BIN;1", 22, 5000, false);
-
-        std::memcpy(sectors[21].data(), cnf.data(), cnf.size());
-        for (uint32_t i = 0; i < 3 * kDataBytes; i++) sectors[22 + i / kDataBytes][i % kDataBytes] = static_cast<uint8_t>(i * 7);
-        for (size_t i = 0; i < exe.size(); i++) sectors[25 + i / kDataBytes][i % kDataBytes] = exe[i];
-    }
-
-    Bytes raw_track() const {
-        Bytes out;
-        for (uint32_t lba = 0; lba < sectors.size(); lba++) {
-            const Bytes s = data_sector(lba, sectors[lba].data());
-            out.insert(out.end(), s.begin(), s.end());
-        }
-        return out;
-    }
-};
-
-Bytes make_exe(uint32_t pc = 0x80010000, uint32_t addr = 0x80010000, uint32_t size = 0x800) {
-    Bytes e(kExeHeaderBytes + size, 0);
-    std::memcpy(e.data(), "PS-X EXE", 8);
-    le32(&e[0x10], pc);
-    le32(&e[0x14], 0x1234);
-    le32(&e[0x18], addr);
-    le32(&e[0x1C], size);
-    le32(&e[0x28], 0x80020000);
-    le32(&e[0x2C], 0x100);
-    le32(&e[0x30], 0x801FFFF0);
-    return e;
-}
-
-class MemSource : public Source {
-public:
-    explicit MemSource(const Bytes* b) : b_(b) {}
-    uint64_t size() const override { return b_->size(); }
-    bool read(uint64_t offset, void* buf, size_t size) override {
-        if (offset > b_->size() || size > b_->size() - offset) return false;
-        std::memcpy(buf, b_->data() + offset, size);
-        return true;
-    }
-
-private:
-    const Bytes* b_;
-};
-
-struct Files {
-    std::map<std::string, Bytes> bytes;
-    Opener opener() {
-        return [this](const std::string& name, std::string* err) -> std::unique_ptr<Source> {
-            auto it = bytes.find(name);
-            if (it == bytes.end()) {
-                *err = name + ": no such file";
-                return nullptr;
-            }
-            return std::make_unique<MemSource>(&it->second);
-        };
-    }
-};
-
-Bytes audio_file(int track, uint32_t sectors) {
-    Bytes out;
-    for (uint32_t n = 0; n < sectors; n++) {
-        const Bytes s = audio_sector(track, n);
-        out.insert(out.end(), s.begin(), s.end());
-    }
-    return out;
-}
 
 std::string cue_error(const std::string& text) {
     std::string err;
@@ -547,6 +400,53 @@ void test_exe_header() {
     CHECK(!parse_exe(make_exe(0x80010000, 0x80010000, 0), &err));
 }
 
+// find_boot_exe (#87): SYSTEM.CNF's BOOT file, its header and bytes; runs_exe against RAM.
+void test_find_boot_exe() {
+    const char* cue = "FILE \"data.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+    Bytes exe = make_exe(0x80010010, 0x80010000, 0x800);
+    for (uint32_t i = 0; i < 0x800; i++) exe[kExeHeaderBytes + i] = static_cast<uint8_t>(i * 13 + 1);
+    Files files;
+    IsoBuilder iso;
+    iso.build("BOOT = cdrom:\\BOOT.EXE;1\r\n", exe);
+    files.bytes["data.bin"] = iso.raw_track();
+    auto disc = open_disc(files, cue);
+    std::string err;
+    const auto b = disc ? find_boot_exe(*disc, &err) : std::nullopt;
+    CHECK(b && b->cnf_found && b->cnf.boot == "BOOT.EXE;1" && b->entry.lba == 25 && b->file == exe);
+    if (!b) return;
+    CHECK_EQ(b->header.pc, 0x80010010u);
+
+    // RAM with the EXE's code at its load address: running it, in KSEG0 or KUSEG.
+    std::vector<uint32_t> ram(0x200000 / 4);
+    std::memcpy(&ram[0x10000 / 4], &exe[kExeHeaderBytes], 0x800);
+    const auto word = [&](uint32_t addr) { return ram[(addr & 0x1FFFFF) / 4]; };
+    CHECK(runs_exe(*b, 0x80010100, word));
+    CHECK(runs_exe(*b, 0x00010000, word));
+    CHECK(!runs_exe(*b, 0x80010800, word));  // past its code
+    CHECK(!runs_exe(*b, 0x8000FFFC, word));  // before it
+    ram[(0x10010 + 252) / 4] ^= 1;           // the last word compared from the entry point
+    CHECK(!runs_exe(*b, 0x80010100, word));  // the BIOS shell there, not the EXE
+
+    // Without SYSTEM.CNF it boots PSX.EXE;1, which this disc doesn't have.
+    Files f2;
+    IsoBuilder iso2;
+    iso2.build("", exe);
+    f2.bytes["data.bin"] = iso2.raw_track();
+    auto d2 = open_disc(f2, cue);
+    CHECK(d2 && !find_boot_exe(*d2, &err));
+    CHECK_EQ(err.rfind("boot file: ", 0), 0u);
+    CHECK(err.find("PSX.EXE") != std::string::npos);
+
+    // A boot file that isn't an EXE.
+    Files f3;
+    IsoBuilder iso3;
+    iso3.build("BOOT = cdrom:\\BOOT.EXE;1\r\n", Bytes(0x900, 7));
+    f3.bytes["data.bin"] = iso3.raw_track();
+    auto d3 = open_disc(f3, cue);
+    CHECK(d3 && !find_boot_exe(*d3, &err));
+    CHECK_EQ(err, std::string("BOOT.EXE;1: not a PS-X EXE (no magic)"));
+}
+
 }  // namespace
 
 int main() {
@@ -558,5 +458,6 @@ int main() {
     test_bad_iso();
     test_system_cnf();
     test_exe_header();
+    test_find_boot_exe();
     return check_result();
 }
