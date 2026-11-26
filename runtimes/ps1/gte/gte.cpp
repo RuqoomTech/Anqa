@@ -187,6 +187,8 @@ uint8_t gte_unr(uint32_t i) { return i < kUnr.size() ? kUnr[i] : 0; }
 
 // psx-spx "GTE Division Inaccuracy".
 uint32_t gte_divide(uint32_t h, uint32_t sz3, bool* overflow) {
+    h &= 0xFFFF;  // both are 16-bit registers
+    sz3 &= 0xFFFF;
     if (h >= sz3 * 2) {
         *overflow = true;
         return 0x1FFFF;

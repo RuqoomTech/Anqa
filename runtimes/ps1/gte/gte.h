@@ -24,6 +24,7 @@ void gte_command(GteRegs& r, const Insn& in);
 // The division's reciprocal table, entries 0-100h, built from psx-spx's formula.
 uint8_t gte_unr(uint32_t i);
 // RTPS/RTPT's H/SZ3 division by psx-spx's UNR steps: 0-1FFFFh, `*overflow` set when H >= SZ3*2.
+// Both inputs are 16-bit; higher bits are ignored.
 uint32_t gte_divide(uint32_t h, uint32_t sz3, bool* overflow);
 
 }  // namespace anqa::ps1

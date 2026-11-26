@@ -177,6 +177,9 @@ void check_divide() {
     over = false;
     CHECK_EQ(gte_divide(5, 0, &over), 0x1FFFFu);
     CHECK(over);
+    over = false;
+    CHECK_EQ(gte_divide(0x10001, 0x10001, &over), 0x10000u);  // 16-bit inputs: 1/1
+    CHECK(!over);
 }
 
 // ----- Coordinate commands -----
@@ -448,6 +451,32 @@ void check_mac_overflow() {
     CHECK_EQ(get(r, kIr1), 0xFFFF8000u);
     CHECK_EQ(get(r, kIr2), 0x7FFFu);
     CHECK_EQ(get(r, kFlag), 0xC5800000u);  // 31, 30 (MAC1+), 26 (MAC2-), 24, 23
+
+    // The other directions: MAC1 under (-8000h*7FFFh), MAC2 and MAC3 over (7FFFh*7FFFh).
+    GteRegs s{};
+    s[kRt] = 0x8000;          // RT11 = -8000h
+    s[kRt + 1] = 0x7FFF0000;  // RT21 = 7FFFh
+    s[kRt + 3] = 0x7FFF;      // RT31 = 7FFFh
+    s[kTr] = 0x80000000;
+    s[kTr + 1] = 0x7FFFFFFF;
+    s[kTr + 2] = 0x7FFFFFFF;
+    s[0] = 0x7FFF;
+    run(s, mvmva(0, 0, 0) | kSf);
+    CHECK_EQ(get(s, kMac1), 0x7FFC0008u);
+    CHECK_EQ(get(s, kMac2), 0x8003FFEFu);
+    CHECK_EQ(get(s, kMac3), 0x8003FFEFu);
+    CHECK_EQ(get(s, kIr1), 0x7FFFu);
+    CHECK_EQ(get(s, kIr3), 0xFFFF8000u);
+    CHECK_EQ(get(s, kFlag), 0xB9C00000u);  // 31, 29 (MAC2+), 28 (MAC3+), 27 (MAC1-), 24, 23, 22
+    // MAC3 under.
+    GteRegs t{};
+    t[kRt + 3] = 0x8000;      // RT31 = -8000h
+    t[kTr + 2] = 0x80000000;
+    t[0] = 0x7FFF;
+    run(t, mvmva(0, 0, 0) | kSf);
+    CHECK_EQ(get(t, kMac3), 0x7FFC0008u);
+    CHECK_EQ(get(t, kIr3), 0x7FFFu);
+    CHECK_EQ(get(t, kFlag), 0x82400000u);  // 31, 25 (MAC3-), 22
 }
 
 void check_sqr() {
@@ -793,6 +822,17 @@ void check_interrupt_at_command() {
     n.cpu.set_interrupt(true);
     n.cpu.run(1);
     CHECK_EQ(n.s.gte[kSz1], 0u);
+    // Nor from where a fetch would fail: the scratchpad holds data only.
+    Machine p({nop}, kSrCu0 << 2 | kSrIec | 1u << 10);
+    p.put(0x1F800000, {gte(kAvsz3)});
+    p.s.pc = 0x1F800000;
+    p.s.next_pc = 0x1F800004;
+    p.s.gte[kZsf3] = 0x1000;
+    p.s.gte[kSz1] = 4;
+    p.cpu.set_interrupt(true);
+    p.cpu.run(1);
+    CHECK_EQ(p.s.cop0[kEpc], 0x1F800000u);
+    CHECK_EQ(p.s.gte[kOtz], 0u);
 }
 
 }  // namespace

@@ -56,19 +56,21 @@ void Interpreter::step() {
     const uint32_t pc = s_.pc;
     const uint32_t sr = s_.cop0[kSr];
     uint32_t word = 0;
+    const bool bad_address = (pc & 3) || ((sr & kSrKuc) && pc >= kKernelSpace);
+    // psx-spx: the scratchpad holds data only, so fetching from it is a bus error.
+    const bool in_scratchpad = (pc & 0x1FFFFFFF) - kScratchpad < kScratchpadBytes;
     if ((sr & kSrIec) && (sr & s_.cop0[kCause] & 0xFF00)) {
         // psx-spx: a GTE command at pc still runs when the interrupt is taken there, and EPC
-        // points at it (handlers skip it).
-        if (!(pc & 3) && usable(2) && bus_.read32(pc, &word)) {
+        // points at it (handlers skip it). Only where a fetch would succeed.
+        if (!bad_address && !in_scratchpad && usable(2) && bus_.read32(pc, &word)) {
             const Insn in = decode(word);
             if (in.op == Op::Gte) gte_command(s_.gte, in);
         }
         exception(Exc::Int, pc);
-    } else if ((pc & 3) || ((sr & kSrKuc) && pc >= kKernelSpace)) {
+    } else if (bad_address) {
         s_.cop0[kBadVaddr] = pc;
         exception(Exc::AdEL, pc);
-    } else if ((pc & 0x1FFFFFFF) - kScratchpad < kScratchpadBytes || !bus_.read32(pc, &word)) {
-        // psx-spx: the scratchpad holds data only, so fetching from it is a bus error.
+    } else if (in_scratchpad || !bus_.read32(pc, &word)) {
         // shortcut: no instruction cache; every fetch is a bus read.
         exception(Exc::Ibe, pc);
     } else {
