@@ -54,7 +54,8 @@ None: no new dependency.
   - ReadS reads like ReadN;
   - the busy bit is always 0;
   - a command sent before the last one answered replaces it, and a read or Play drops a
-    second response still due (so a Stop or seek answering late leaves it be);
+    second response still due: a late Stop or Pause leaves it be, and a seek still going
+    ends without its INT2, the first sector after it;
   - the lid never opens, so there is no disc swap;
   - every data disc is licensed and the region is fixed;
   - Forward, Backward, SetSession, GetQ, Reset, the unlock commands and ReadTOC answer as

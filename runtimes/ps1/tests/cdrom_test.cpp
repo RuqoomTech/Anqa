@@ -441,6 +441,19 @@ void test_after_stop() {
     CHECK_BYTES(r.call(__LINE__, 0x01), {0x82});
 }
 
+// A read sent while a seek is still going starts when the seek ends, which answers no INT2.
+void test_read_during_seek() {
+    Rig r(Kind::Data);
+    CHECK_BYTES(r.call(__LINE__, 0x0E, {0x00}), {0x02});
+    CHECK_BYTES(r.call(__LINE__, 0x02, {0x00, 0x02, 0x04}), {0x02});  // LBA 4
+    CHECK_BYTES(r.call(__LINE__, 0x15), {0x02});
+    const uint64_t done = r.now() + Cdrom::kSeek;
+    CHECK_BYTES(r.call(__LINE__, 0x06), {0x42});
+    CHECK_BYTES(r.call(__LINE__, 0x01), {0x42});  // still seeking until the first sector
+    CHECK_BYTES(r.expect(__LINE__, done + P, 1), {0x22});
+    CHECK_BYTES(r.call(__LINE__, 0x10), {0x00, 0x02, 0x04, 0x02, 0x00, 0x00, 0x08, 0x00});
+}
+
 // A dump whose file fails mid-read (here, cut short): INT5 with a seek error, and the first
 // failure logged.
 void test_read_error() {
@@ -474,6 +487,7 @@ int main() {
     test_play();
     test_motor_init_param();
     test_after_stop();
+    test_read_during_seek();
     test_read_error();
     return check_result();
 }

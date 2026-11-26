@@ -7,7 +7,7 @@ Phase 2: PS1 ([milestone](https://github.com/RuqoomTech/Anqa/milestone/3)), PS1 
 
 ## Current task
 PS1 CD-ROM controller ([#87](https://github.com/RuqoomTech/Anqa/issues/87)), branch `phase2/ps1-cdrom`, [PR #104](https://github.com/RuqoomTech/Anqa/pull/104) open, its `/code-review` findings fixed or answered in the PR. #86 merged ([PR #103](https://github.com/RuqoomTech/Anqa/pull/103), as 2dca5b1).
-In parallel (owner, 2026-11-26: up to 3 issues at once), each in its own session and worktree cut from main: #88 pads and memory cards (`phase2/ps1-pads`) and #89 GTE (`phase2/ps1-gte`). Both touch `runtimes/ps1/system.cpp`, `runtimes/ps1/CMakeLists.txt` and this file, so rebase them onto main once #104 merges. #90 waits for #87.
+In parallel (owner, 2026-11-26: up to 3 issues at once), each in its own session and worktree cut from main, pushing a `phase2/` branch for its PR: #88 pads and memory cards and #89 GTE. Both touch `runtimes/ps1/system.cpp`, `runtimes/ps1/CMakeLists.txt` and this file, so rebase them onto main once #104 merges. #90 waits for #87.
 
 ## Done
 | Date | Task | PR |

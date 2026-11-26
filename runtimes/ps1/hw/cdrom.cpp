@@ -173,6 +173,17 @@ void Cdrom::execute(uint64_t t) {
         second_cmd_ = c;
         second_due_ = t + delay;
     };
+    // When a read or Play's head is in place: after a seek to a new place or a spin-up, or
+    // when a seek still going finishes. Drops any second response still due.
+    // shortcut: so a late Stop or Pause doesn't stop the read; psx-spx calls it unpredictable.
+    const auto head_ready = [&](bool moved) {
+        const bool seek_due = second_due_ != kNever && (second_cmd_ == 0x15 || second_cmd_ == 0x16);
+        const uint64_t at = moved || !motor_ ? t + kSeek : seek_due ? second_due_ : t;
+        seeking_ = moved || seek_due;
+        second_due_ = kNever;
+        motor_ = true;
+        return at;
+    };
     switch (c) {
         case 0x01: return respond(3, {s});  // Getstat
         case 0x02: {                         // Setloc mm ss ff, BCD
@@ -200,12 +211,9 @@ void Cdrom::execute(uint64_t t) {
             const Track* tr = disc_->track_at(pos_);
             play_end_ = tr ? tr->end : disc_->sectors();
             state_ = State::Play;
-            seeking_ = false;
-            // shortcut: a second response still due is dropped, so a late Stop or seek leaves it be.
-            second_due_ = kNever;
             // shortcut: no CD-DA output (#90) and no report packets; the position moves.
-            sector_due_ = t + (moved || !motor_ ? kSeek : 0) + sector_period();  // a seek or spin-up
-            motor_ = true;
+            sector_due_ = head_ready(moved) + sector_period();
+            seeking_ = false;  // stat shows the play bit
             return respond(3, {s});
         }
         case 0x06:  // ReadN
@@ -214,10 +222,7 @@ void Cdrom::execute(uint64_t t) {
             if (moved) loc_ = pos_ = setloc_;
             seek_pending_ = false;
             state_ = State::Read;
-            seeking_ = moved;
-            second_due_ = kNever;  // shortcut: as for Play
-            sector_due_ = t + (moved || !motor_ ? kSeek : 0) + sector_period();  // a seek or spin-up
-            motor_ = true;
+            sector_due_ = head_ready(moved) + sector_period();
             return respond(3, {s});
         }
         case 0x07:  // MotorOn
