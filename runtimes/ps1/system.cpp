@@ -7,9 +7,10 @@
 namespace anqa::ps1 {
 
 System::System(LogFn log, void* user, LogFn info)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), dma_(bus_, irq_, log, user) {
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_), dma_(bus_, irq_, log, user) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
+    dma_.connect(Dma::Cdrom, &cdrom_);
     video(false);
 }
 
@@ -39,8 +40,9 @@ void System::video(bool edges) {
 void System::run_until(uint64_t cycle) {
     while (now() < cycle) {
         // The timers were synced at now() by video() or the write that stopped the last slice.
-        const uint64_t stop = std::min({cycle, next_video_, timers_.next_event(now())});
+        const uint64_t stop = std::min({cycle, next_video_, timers_.next_event(now()), cdrom_.next_event()});
         if (stop > now()) cpu_.run(stop - now());
+        cdrom_.run(now());
         video(true);
     }
 }
@@ -52,7 +54,7 @@ void System::run_frame() {
     while (frames_ == frame) run_until(next_video_);
 }
 
-bool System::io_read(uint32_t reg, uint32_t* v) {
+bool System::io_read(uint32_t reg, uint32_t* v, uint32_t bytes) {
     if (Irq::claims(reg)) {
         *v = irq_.read(reg);
     } else if (Timers::claims(reg)) {
@@ -62,6 +64,8 @@ bool System::io_read(uint32_t reg, uint32_t* v) {
         *v = dma_.read(reg);
     } else if (Gpu::claims(reg)) {
         *v = gpu_.read(reg);
+    } else if (Cdrom::claims(reg)) {
+        *v = cdrom_.read(bytes);
     } else {
         return false;
     }
@@ -83,6 +87,9 @@ bool System::io_write(uint32_t reg, uint32_t v, uint32_t bytes) {
             timers_.set_dot_divider(dot_divider_, now());
             cpu_.stop();
         }
+    } else if (Cdrom::claims(reg)) {
+        cdrom_.write(v, bytes, now());
+        cpu_.stop();  // a command or an acknowledge moves the drive's next event
     } else {
         return false;
     }

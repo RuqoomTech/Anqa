@@ -1,18 +1,21 @@
 // The PS1 as a whole (#85, ADR 0011): the bus, the CPU and the devices on the I/O ports, run
 // in slices of CPU cycles that end where something happens: a blanking edge (the start of a
-// scanline, HBlank's start or end) or a timer's IRQ. Pure code, like its parts.
+// scanline, HBlank's start or end), a timer's IRQ or the CD-ROM's next event. Pure code, like
+// its parts.
 //
 // shortcut: one cycle per instruction, the interpreter's (#84); wait states come later.
 #pragma once
 
 #include "cpu/interp.h"
 #include "gpu/gpu.h"
+#include "hw/cdrom.h"
 #include "hw/dma.h"
 #include "hw/irq.h"
 #include "hw/timers.h"
 #include "mem/bus.h"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 
@@ -42,9 +45,13 @@ public:
     Interpreter& cpu() { return cpu_; }
     Irq& irq() { return irq_; }
     Gpu& gpu() { return gpu_; }
+    Cdrom& cdrom() { return cdrom_; }
+
+    // The disc in the drive from reset on (#87); nullptr or never called: none.
+    void insert_disc(std::unique_ptr<Disc> disc) { cdrom_.insert(std::move(disc)); }
 
 private:
-    bool io_read(uint32_t reg, uint32_t* v) override;
+    bool io_read(uint32_t reg, uint32_t* v, uint32_t bytes) override;
     bool io_write(uint32_t reg, uint32_t v, uint32_t bytes) override;
 
     void run_until(uint64_t cycle);
@@ -56,6 +63,7 @@ private:
     Irq irq_;
     Timers timers_;
     Gpu gpu_;
+    Cdrom cdrom_;
     Dma dma_;
     bool hblank_ = false, vblank_ = false;
     uint32_t line_ = 0;

@@ -27,11 +27,12 @@ constexpr uint32_t kBiosBytes = 512 * 1024;
 constexpr uint32_t kIoBytes = 4 * 1024;
 
 // The devices behind the I/O ports (#85). `reg` is a 32-bit register's offset from 1F801000h;
-// a narrower access has its value shifted into place and `bytes` set to the bits it touches.
+// a narrower access has its value shifted into place and `bytes` set to the bits it touches
+// (a read too: reading a FIFO port takes its byte).
 // false: no device there, so the port stays a plain latch.
 class IoDevices {
 public:
-    virtual bool io_read(uint32_t reg, uint32_t* v) = 0;
+    virtual bool io_read(uint32_t reg, uint32_t* v, uint32_t bytes) = 0;
     virtual bool io_write(uint32_t reg, uint32_t v, uint32_t bytes) = 0;
 
 protected:
