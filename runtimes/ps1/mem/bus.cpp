@@ -62,8 +62,21 @@ bool Bus::access(uint32_t addr, void* v, uint32_t size, bool write) {
         } else if (in(phys, kScratchpad, kScratchpadBytes)) {
             if (segment != 5) mem = scratchpad_.data() + (phys - kScratchpad);
         } else if (in(phys, kIo, kIoBytes)) {
-            // shortcut: every port keeps the last value written; the devices come in #85 on.
-            mem = io_.data() + (phys - kIo);
+            const uint32_t off = phys - kIo, reg = off & ~3u, shift = (off & 3) * 8;
+            if (devices_) {
+                const uint32_t bytes = (size == 4 ? 0xFFFFFFFFu : (1u << size * 8) - 1) << shift;
+                uint32_t word = 0;
+                if (write) {
+                    std::memcpy(&word, v, size);
+                    if (devices_->io_write(reg, word << shift, bytes)) return true;
+                } else if (devices_->io_read(reg, &word)) {
+                    word >>= shift;
+                    std::memcpy(v, &word, size);
+                    return true;
+                }
+            }
+            // shortcut: a port with no device yet keeps the last value written.
+            mem = io_.data() + off;
         } else if (in(phys, kBios, kBiosBytes)) {
             if (write) {
                 // shortcut: psx-spx doesn't say whether a ROM write raises a bus error; it's

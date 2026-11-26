@@ -26,6 +26,18 @@ constexpr uint32_t kScratchpadBytes = 1024;
 constexpr uint32_t kBiosBytes = 512 * 1024;
 constexpr uint32_t kIoBytes = 4 * 1024;
 
+// The devices behind the I/O ports (#85). `reg` is a 32-bit register's offset from 1F801000h;
+// a narrower access has its value shifted into place and `bytes` set to the bits it touches.
+// false: no device there, so the port stays a plain latch.
+class IoDevices {
+public:
+    virtual bool io_read(uint32_t reg, uint32_t* v) = 0;
+    virtual bool io_write(uint32_t reg, uint32_t v, uint32_t bytes) = 0;
+
+protected:
+    ~IoDevices() = default;
+};
+
 class Bus {
 public:
     using LogFn = void (*)(void* user, const char* message);
@@ -50,6 +62,8 @@ public:
     // Accesses that found no memory, logged or not.
     uint64_t unmapped() const { return unmapped_; }
 
+    void set_devices(IoDevices* devices) { devices_ = devices; }
+
 private:
     bool access(uint32_t addr, void* v, uint32_t size, bool write);
     void note(const char* what, uint32_t addr, uint32_t size, bool write);
@@ -61,6 +75,7 @@ private:
     std::unique_ptr<std::array<uint8_t, kBiosBytes>> bios_;
     std::array<uint8_t, kScratchpadBytes> scratchpad_{};
     std::array<uint8_t, kIoBytes> io_{};
+    IoDevices* devices_ = nullptr;
     uint32_t cache_control_ = 0;
     uint64_t unmapped_ = 0;
     uint32_t logged_ = 0;

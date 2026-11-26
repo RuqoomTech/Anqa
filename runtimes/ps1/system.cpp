@@ -1,0 +1,88 @@
+#include "system.h"
+
+#include "hw/video.h"
+
+#include <algorithm>
+
+namespace anqa::ps1 {
+
+System::System(LogFn log, void* user)
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(log, user), dma_(bus_, irq_, log, user) {
+    bus_.set_devices(this);
+    dma_.connect(Dma::Gpu, &gpu_);
+    video(false);
+}
+
+void System::video(bool edges) {
+    const uint64_t v = video_cycles(now());
+    const uint32_t x = static_cast<uint32_t>(v % kVideoPerLine);
+    const uint32_t line = static_cast<uint32_t>(v / kVideoPerLine % kLines);
+    const bool hblank = x >= kHblankStart || x < kHblankEnd;
+    const bool vblank = line >= kVblankStart || line < kVblankEnd;
+    timers_.sync(now());  // counted with the blanking of the slice that just ended
+    timers_.blank(hblank, vblank);
+    if (edges && vblank && !vblank_) {
+        irq_.raise(IrqLine::Vblank);
+        ++frames_;
+    }
+    hblank_ = hblank;
+    vblank_ = vblank;
+    line_ = line;
+    gpu_.scan(line, frames_, vblank);
+    const uint64_t line_start = v - x;
+    next_video_ = cpu_cycle_at(x < kHblankEnd     ? line_start + kHblankEnd
+                               : x < kHblankStart ? line_start + kHblankStart
+                                                  : line_start + kVideoPerLine);
+    update_interrupt();
+}
+
+void System::run_until(uint64_t cycle) {
+    while (now() < cycle) {
+        // The timers were synced at now() by video() or the write that stopped the last slice.
+        const uint64_t stop = std::min({cycle, next_video_, timers_.next_event(now())});
+        if (stop > now()) cpu_.run(stop - now());
+        video(true);
+    }
+}
+
+void System::run(uint64_t cycles) { run_until(now() + cycles); }
+
+void System::run_frame() {
+    const uint64_t frame = frames_;
+    while (frames_ == frame) run_until(next_video_);
+}
+
+bool System::io_read(uint32_t reg, uint32_t* v) {
+    if (Irq::claims(reg)) {
+        *v = irq_.read(reg);
+    } else if (Timers::claims(reg)) {
+        *v = timers_.read(reg, now());
+        update_interrupt();  // counting up to now may have raised an IRQ
+    } else if (Dma::claims(reg)) {
+        *v = dma_.read(reg);
+    } else if (GpuPort::claims(reg)) {
+        *v = gpu_.read(reg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool System::io_write(uint32_t reg, uint32_t v, uint32_t bytes) {
+    if (Irq::claims(reg)) {
+        irq_.write(reg, v, bytes);
+    } else if (Timers::claims(reg)) {
+        timers_.write(reg, v, bytes, now());
+        cpu_.stop();  // the timer's next IRQ may have moved: end the slice and look again
+    } else if (Dma::claims(reg)) {
+        dma_.write(reg, v, bytes);
+    } else if (GpuPort::claims(reg)) {
+        gpu_.write(reg, v);
+    } else {
+        return false;
+    }
+    update_interrupt();
+    return true;
+}
+
+}  // namespace anqa::ps1
