@@ -109,7 +109,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] GPU on Vulkan: VRAM, primitives, textures and CLUTs, display. The BIOS boot screen shows
 - [x] CD-ROM controller. The BIOS boots Ridge Racer in the interpreter
 - [ ] Pads and memory cards
-- [ ] GTE
+- [x] GTE: every command, FLAG, the UNR division and the register quirks (ADR 0015)
 - [ ] SPU and CD audio
 - [ ] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter
 - [ ] Ridge Racer game pack (built in games-private): boot, menu, race
