@@ -1,5 +1,7 @@
 # One manifest per supported game release. Copy to manifests/<id>.toml.
 # Contains no game data. Hashes pin the exact supported releases.
+# A ps1 manifest needs its release in manifests/db/ps1.toml, with the same id, title and
+# region; its [[dump]] files, sizes and sha1s must equal that release's Redump entry (ADR 0012).
 
 id         = "ridge-racer-ntsc-u"       # lowercase, release-specific
 platform   = "ps1"                      # xbox | x360 | ps1 | ps2 | ps3
@@ -12,6 +14,7 @@ public     = false                      # false = internal only, hidden from the
 file   = "Ridge Racer (USA).cue"        # file name inside the dump
 format = "cue"                          # the dump's type, the same on every entry: xiso | iso | cue | chd
 sha256 = "<from tools/hash_dump.py>"
+sha1   = "<from tools/hash_dump.py>"
 size   = 0                              # bytes
 
 [requirements]
