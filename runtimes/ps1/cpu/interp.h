@@ -31,6 +31,7 @@ constexpr uint32_t kSrCu0 = 1u << 28;  // COPn usable is kSrCu0 << n
 // Cause register bits.
 constexpr uint32_t kCauseBd = 1u << 31;        // the exception was in a branch delay slot
 constexpr uint32_t kCauseSoftware = 3u << 8;   // the two software interrupt bits, the only writable ones
+constexpr uint32_t kCauseHardware = 1u << 10;  // the interrupt controller's line
 
 // Exception codes in Cause bits 2-6.
 enum class Exc : uint32_t {
@@ -60,8 +61,13 @@ public:
 
     // The state after reset: pc at the BIOS's first instruction, SR.BEV set.
     void reset();
-    void run(uint64_t count);  // `count` instructions; an exception taken counts as one
+    // Up to `count` instructions (an exception taken counts as one), fewer if stop() is called
+    // meanwhile; returns how many ran.
+    uint64_t run(uint64_t count);
     void step();
+    void stop() { stop_ = true; }
+    // The hardware interrupt line, Cause bit 10 (#85): the interrupt controller's output.
+    void set_interrupt(bool on) { s_.cop0[kCause] = (s_.cop0[kCause] & ~kCauseHardware) | (on ? kCauseHardware : 0); }
 
     CpuState& state() { return s_; }
     uint64_t instructions() const { return instructions_; }
@@ -89,6 +95,7 @@ private:
     uint32_t pending_reg_ = 0, pending_value_ = 0;  // the load landing after this instruction
     uint32_t written_ = 0;                          // the register this instruction wrote
     bool delay_ = false;                            // this instruction is in a branch delay slot
+    bool stop_ = false;                             // run() returns before the next instruction
     uint64_t instructions_ = 0, exceptions_ = 0;
     uint32_t noted_ = 0;                            // note_once bits
 };

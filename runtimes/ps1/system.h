@@ -1,0 +1,66 @@
+// The PS1 as a whole (#85, ADR 0011): the bus, the CPU and the devices on the I/O ports, run
+// in slices of CPU cycles that end where something happens: a blanking edge (the start of a
+// scanline, HBlank's start or end) or a timer's IRQ. Pure code, like its parts.
+//
+// shortcut: one cycle per instruction, the interpreter's (#84); wait states come later.
+#pragma once
+
+#include "cpu/interp.h"
+#include "hw/dma.h"
+#include "hw/gpu_port.h"
+#include "hw/irq.h"
+#include "hw/timers.h"
+#include "mem/bus.h"
+
+#include <cstdint>
+#include <span>
+#include <string>
+
+namespace anqa::ps1 {
+
+class System final : private IoDevices {
+public:
+    using LogFn = Bus::LogFn;
+
+    // At reset: the CPU at the BIOS's first instruction, cycle 0, the top of a frame. `info`
+    // gets progress lines (the GPU's first command), `log` everything else and, without
+    // `info`, those too.
+    explicit System(LogFn log = nullptr, void* user = nullptr, LogFn info = nullptr);
+    System(const System&) = delete;
+    System& operator=(const System&) = delete;
+
+    bool load_bios(std::span<const uint8_t> image, std::string* err) { return bus_.load_bios(image, err); }
+
+    void run_frame();             // to the start of the next VBlank
+    void run(uint64_t cycles);    // exactly `cycles` more
+
+    uint64_t now() const { return cpu_.instructions(); }  // CPU cycles since reset
+    uint64_t frames() const { return frames_; }            // VBlanks begun
+    uint32_t line() const { return line_; }
+
+    Bus& bus() { return bus_; }
+    Interpreter& cpu() { return cpu_; }
+    Irq& irq() { return irq_; }
+    GpuPort& gpu() { return gpu_; }
+
+private:
+    bool io_read(uint32_t reg, uint32_t* v) override;
+    bool io_write(uint32_t reg, uint32_t v, uint32_t bytes) override;
+
+    void run_until(uint64_t cycle);
+    void video(bool edges);  // the blanking and scanline at now(); `edges` acts on its changes
+    void update_interrupt() { cpu_.set_interrupt(irq_.pending()); }
+
+    Bus bus_;
+    Interpreter cpu_;
+    Irq irq_;
+    Timers timers_;
+    GpuPort gpu_;
+    Dma dma_;
+    bool hblank_ = false, vblank_ = false;
+    uint32_t line_ = 0;
+    uint64_t frames_ = 0;
+    uint64_t next_video_ = 0;  // the cycle of the next blanking edge or scanline start
+};
+
+}  // namespace anqa::ps1

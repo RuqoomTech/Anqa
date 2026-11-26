@@ -13,8 +13,8 @@ file(WRITE ${WORK}/good/ps1-bios.bin "${bios}")
 string(REPEAT "A" 1000 bios)
 file(WRITE ${WORK}/short/ps1-bios.bin "${bios}")
 
-# Runs two frames on the imports root `dir`; fails unless the exit code is `want` and the
-# output has each of the texts after it.
+# Runs two host frames on the imports root `dir`; fails unless the exit code is `want` and the
+# output matches each of the regular expressions after it.
 function(check dir want)
   string(REPLACE "|" ";" emulator "${EMULATOR}")
   execute_process(COMMAND ${emulator} ${ANQA_RUN} --headless --frames 2 --imports ${WORK}/${dir} ${PLUGIN}
@@ -33,17 +33,23 @@ function(check dir want)
   if(NOT code EQUAL want)
     message(FATAL_ERROR "${dir}: exit ${code} (want ${want}):\n${out}")
   endif()
-  foreach(text ${ARGN})  # the texts can't hold ";", which would split them
-    string(FIND "${out}" "${text}" found)
-    if(found EQUAL -1)
+  foreach(text ${ARGN})  # regular expressions, which can't hold ";" (it would split them)
+    if(NOT out MATCHES "${text}")
       message(FATAL_ERROR "${dir}: looking for \"${text}\" in:\n${out}")
     endif()
+    set(match1 "${CMAKE_MATCH_1}" PARENT_SCOPE)  # the last text's groups, for the caller
+    set(match2 "${CMAKE_MATCH_2}" PARENT_SCOPE)
   endforeach()
 endfunction()
 
 # The stand-in's words (41414141h) are all reserved instructions: each one an exception to the
-# BIOS ROM's vector, where there are more of them. Two frames of 564480 instructions.
+# BIOS ROM's vector, where there are more of them. The first host frame runs half a PS1
+# frame's cycles and the second those due by the host clock (2 frames' worth at most), so 0
+# to 2 VBlanks; ps1_system_test checks exact counts.
 check(good 0 "ps1: BIOS loaded from ps1-bios.bin"
-  "ps1: interpreter ran 1128960 instructions and 1128960 exceptions, ending at pc 0xbfc00180")
+  "ps1: [0-2] frames, interpreter ran ([0-9]+) instructions and ([0-9]+) exceptions, ending at pc 0xbfc00180, GPU got 0 GP0 words and 0 GP1 commands")
+if(DEFINED match1 AND (NOT match1 STREQUAL match2 OR match1 LESS 283101))  # unset when skipped
+  message(FATAL_ERROR "good: want as many exceptions as instructions, half a frame's worth at least: ${match1}, ${match2}")
+endif()
 check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
 check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")

@@ -105,7 +105,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] PS1 game database: Redump's datfile (every verified PS1 disc and its file hashes) plus our releases (manifest links, serials, status) in `manifests/db/`, checked by `tools/games_db/check.py` (ADR 0012)
 - [x] Runtime skeleton: `rt_plugin`, memory map and mirrors, the user's BIOS from the imports root
 - [x] Interpreter: every CPU instruction, delay slots, exceptions, COP0
-- [ ] Interrupts, timers, DMA and VBlank; the BIOS runs to its first GPU command
+- [x] Interrupts, timers, DMA and VBlank; the BIOS runs to its first GPU command
 - [ ] GPU on Vulkan: VRAM, primitives, textures and CLUTs, display. The BIOS boot screen shows
 - [ ] CD-ROM controller. The BIOS boots Ridge Racer in the interpreter
 - [ ] Pads and memory cards

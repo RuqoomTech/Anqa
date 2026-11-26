@@ -36,8 +36,11 @@ void Interpreter::reset() {
     instructions_ = exceptions_ = 0;
 }
 
-void Interpreter::run(uint64_t count) {
-    for (uint64_t i = 0; i < count; ++i) step();
+uint64_t Interpreter::run(uint64_t count) {
+    stop_ = false;
+    uint64_t i = 0;
+    for (; i < count && !stop_; ++i) step();
+    return i;
 }
 
 void Interpreter::step() {

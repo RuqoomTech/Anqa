@@ -1,34 +1,39 @@
-// The PS1 runtime (#83, #84, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. It builds the
-// memory map, loads the user's BIOS from the imports root and runs it in the interpreter,
-// showing black frames; the hardware comes next (#85 on). It reaches the device only through
-// phal_api.
-#include "cpu/interp.h"
-#include "mem/bus.h"
+// The PS1 runtime (#83, #84, #85, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. It loads
+// the user's BIOS from the imports root and runs the system (CPU, interrupts, timers, DMA) at
+// the PS1's frame rate, showing black frames until the GPU (#86). It reaches the device only
+// through phal_api.
+#include "hw/video.h"
 #include "rt_plugin.h"
+#include "system.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace {
 
-using anqa::ps1::Bus;
-using anqa::ps1::Interpreter;
 using anqa::ps1::kBiosBytes;
+using anqa::ps1::System;
 
 // The user's BIOS dump, at the top of the imports root. For now the user copies it there
 // under this name; the launcher's BIOS import (Phase 3) will name it.
 constexpr const char kBiosPath[] = "ps1-bios.bin";
 constexpr uint32_t kWidth = 640, kHeight = 480;
-// shortcut: one instruction per cycle of the 33.8688 MHz CPU, one PS1 frame per host frame
-// at 60 Hz; real timing and frame pacing come with the timers and VBlank (#85).
-constexpr uint64_t kInstructionsPerFrame = 33868800 / 60;
+// A PS1 frame in nanoseconds: 263 scanlines of 3413 cycles of the NTSC video clock.
+constexpr double kFrameNs = 1e9 * anqa::ps1::kLines * anqa::ps1::kVideoPerLine / 53693175.0;
+constexpr double kCpuHz = 33868800.0;  // the CPU clock, 44100 Hz * 768
+constexpr double kFrameCycles = kFrameNs * kCpuHz / 1e9;
+constexpr double kMaxDue = 2 * kFrameCycles;  // a host frame that far behind drops the rest
 
 const phal_api* host;
-std::unique_ptr<Bus> bus;
-std::unique_ptr<Interpreter> cpu;
+std::unique_ptr<System> ps1;
+bool started;    // whether last_ns is set
+double last_ns;  // the host clock at the last host frame
+double due;      // PS1 cycles owed, the fraction carried over
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
+void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
 
 // One command buffer that clears the frame to black and leaves it as phal.h asks.
 struct Black {
@@ -141,7 +146,7 @@ int load_bios() {
     std::string err;
     if (size != kBiosBytes) {  // a wrong file isn't read at all
         err = "BIOS is " + std::to_string(size) + " bytes, not " + std::to_string(kBiosBytes);
-    } else if (bus->load_bios(image, &err)) {
+    } else if (ps1->load_bios(image, &err)) {
         phal_logf(host, PHAL_LOG_INFO, "ps1: BIOS loaded from %s", kBiosPath);
         return PHAL_OK;
     }
@@ -157,10 +162,11 @@ int p_init(const phal_api* api) {
 int p_load(const rt_manifest* manifest, const char* module_path) {
     (void)manifest;
     (void)module_path;  // shortcut: no game module until game packs (#92); the interpreter runs everything
-    bus = std::make_unique<Bus>(log_bus, nullptr);
+    ps1 = std::make_unique<System>(log_bus, nullptr, log_info);  // the CPU at the BIOS's first instruction
     int r = load_bios();
     if (r != PHAL_OK) return r;
-    cpu = std::make_unique<Interpreter>(*bus, log_bus, nullptr);  // at the BIOS's first instruction
+    started = false;
+    due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
     const phal_vulkan* pv = host->video_vulkan();
     if (!pv) return PHAL_ERR_STATE;
     r = black_create(*pv);
@@ -168,8 +174,22 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     return r;  // shutdown frees what was made
 }
 
+// Each host frame runs the PS1 cycles due since the last one by the host clock, so a 120 Hz
+// screen runs about half a PS1 frame each time instead of a whole one every second frame.
+// When the host falls behind, at most kMaxDue cycles run and the rest are dropped.
+void run_due_cycles() {
+    const double now = static_cast<double>(host->time_ns());
+    if (started) due += (now - last_ns) * kCpuHz / 1e9;
+    started = true;
+    last_ns = now;
+    due = std::min(due, kMaxDue);
+    const auto cycles = static_cast<uint64_t>(due);
+    ps1->run(cycles);
+    due -= static_cast<double>(cycles);
+}
+
 int p_run_frame() {
-    cpu->run(kInstructionsPerFrame);
+    run_due_cycles();
     phal_frame frame{};
     frame.size = sizeof frame;
     int r = host->video_begin_frame(&frame);
@@ -182,13 +202,17 @@ int p_load_state(const void*, size_t) { return PHAL_ERR_UNSUPPORTED; }
 
 void p_shutdown() {
     black_destroy();  // every end_frame waited for the GPU
-    if (cpu) {
-        phal_logf(host, PHAL_LOG_INFO, "ps1: interpreter ran %llu instructions and %llu exceptions, ending at pc 0x%08x",
-                  static_cast<unsigned long long>(cpu->instructions()),
-                  static_cast<unsigned long long>(cpu->exceptions()), cpu->state().pc);
+    if (ps1) {
+        auto& cpu = ps1->cpu();
+        phal_logf(host, PHAL_LOG_INFO,
+                  "ps1: %llu frames, interpreter ran %llu instructions and %llu exceptions, ending at pc 0x%08x, "
+                  "GPU got %llu GP0 words and %llu GP1 commands",
+                  static_cast<unsigned long long>(ps1->frames()), static_cast<unsigned long long>(cpu.instructions()),
+                  static_cast<unsigned long long>(cpu.exceptions()), cpu.state().pc,
+                  static_cast<unsigned long long>(ps1->gpu().gp0_words()),
+                  static_cast<unsigned long long>(ps1->gpu().gp1_commands()));
     }
-    cpu.reset();
-    bus.reset();
+    ps1.reset();
     host = nullptr;
 }
 
