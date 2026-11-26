@@ -183,7 +183,7 @@ int p_load_state(const void*, size_t) { return PHAL_ERR_UNSUPPORTED; }
 void p_shutdown() {
     black_destroy();  // every end_frame waited for the GPU
     if (cpu) {
-        phal_logf(host, PHAL_LOG_INFO, "ps1: interpreter ran %llu instructions, %llu exceptions; pc 0x%08x",
+        phal_logf(host, PHAL_LOG_INFO, "ps1: interpreter ran %llu instructions and %llu exceptions, ending at pc 0x%08x",
                   static_cast<unsigned long long>(cpu->instructions()),
                   static_cast<unsigned long long>(cpu->exceptions()), cpu->state().pc);
     }

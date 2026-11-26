@@ -7,11 +7,12 @@ namespace anqa::ps1 {
 namespace {
 
 // note_once() bits.
-constexpr uint32_t kNoteSameReg = 1, kNoteGte = 2, kNoteNoCop = 4, kNoteCop0Reg = 8;
+constexpr uint32_t kNoteSameReg = 1, kNoteGte = 2, kNoteNoCop = 4, kNoteMtc0Reg = 8, kNoteMfc0Reg = 16;
 
 constexpr uint32_t kCauseCe = 3u << 28;  // the coprocessor number of a CpU exception
 constexpr uint32_t kCauseCode = 0x1Fu << 2;
 constexpr uint32_t kKernelSpace = 0x80000000;  // user mode can't reach this or above
+constexpr uint32_t kScratchpad = 0x1F800000;    // physical address
 
 bool cop0_exists(uint32_t reg) {
     switch (reg) {
@@ -57,7 +58,9 @@ void Interpreter::step() {
     } else if ((pc & 3) || ((sr & kSrKuc) && pc >= kKernelSpace)) {
         s_.cop0[kBadVaddr] = pc;
         exception(Exc::AdEL, pc);
-    } else if (!bus_.read32(pc, &word)) {  // shortcut: no instruction cache; every fetch is a bus read
+    } else if ((pc & 0x1FFFFFFF) - kScratchpad < kScratchpadBytes || !bus_.read32(pc, &word)) {
+        // psx-spx: the scratchpad holds data only, so fetching from it is a bus error.
+        // shortcut: no instruction cache; every fetch is a bus read.
         exception(Exc::Ibe, pc);
     } else {
         s_.pc = s_.next_pc;
@@ -171,7 +174,7 @@ void Interpreter::mtc0(uint32_t reg, uint32_t v, uint32_t pc) {
         // shortcut: the breakpoint registers are kept but never fire; add them if a game uses them.
         case kBpc: case kBda: case kDcic: case kBdam: case kBpcm: s_.cop0[reg] = v; break;
         case kJumpDest: case kBadVaddr: case kEpc: case kPrid: break;  // read-only
-        default: note_once(kNoteCop0Reg, "mtc0 to a COP0 register the PS1 doesn't have, ignored", pc); break;
+        default: note_once(kNoteMtc0Reg, "mtc0 to a COP0 register the PS1 doesn't have, ignored", pc); break;
     }
 }
 
@@ -290,15 +293,25 @@ void Interpreter::execute(const Insn& in, uint32_t pc) {
         case Op::Sb: write(addr, 1, rt, pc); break;
         case Op::Sh: write(addr, 2, rt, pc); break;
         case Op::Sw: write(addr, 4, rt, pc); break;
+        // Stores of part of a word: address errors as a store (AdES), merged into the old word.
         case Op::Swl:
-            if (read(addr & ~3u, 4, &v, pc)) write(addr & ~3u, 4, (v & ~(0xFFFFFFFFu >> (24 - shift))) | rt >> (24 - shift), pc);
+        case Op::Swr: {
+            const uint32_t word = addr & ~3u;
+            if (!data_address(addr, 1, true, pc) || (s_.cop0[kSr] & kSrIsc)) break;  // any alignment
+            // shortcut: a read-modify-write of the whole word, so a store to an I/O port reads the
+            // port first; write with byte enables if a game ever does that.
+            if (!bus_.read32(word, &v)) {
+                exception(Exc::Dbe, pc);
+                break;
+            }
+            v = in.op == Op::Swl ? (v & ~(0xFFFFFFFFu >> (24 - shift))) | rt >> (24 - shift)
+                                 : (v & ~(0xFFFFFFFFu << shift)) | rt << shift;
+            write(word, 4, v, pc);
             break;
-        case Op::Swr:
-            if (read(addr & ~3u, 4, &v, pc)) write(addr & ~3u, 4, (v & ~(0xFFFFFFFFu << shift)) | rt << shift, pc);
-            break;
+        }
         case Op::Mfc0:
             if (!coprocessor(0, pc)) break;
-            if (!cop0_exists(rd)) note_once(kNoteCop0Reg, "mfc0 from a COP0 register the PS1 doesn't have, read as 0", pc);
+            if (!cop0_exists(rd)) note_once(kNoteMfc0Reg, "mfc0 from a COP0 register the PS1 doesn't have, read as 0", pc);
             load(t, cop0_exists(rd) ? s_.cop0[rd] : 0);
             break;
         case Op::Mtc0: if (coprocessor(0, pc)) mtc0(rd, rt, pc); break;

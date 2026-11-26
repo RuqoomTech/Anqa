@@ -45,6 +45,8 @@ constexpr uint32_t lh(uint32_t rt, uint32_t off, uint32_t base) { return I(0x21,
 constexpr uint32_t lwl(uint32_t rt, uint32_t off, uint32_t base) { return I(0x22, base, rt, off); }
 constexpr uint32_t lwr(uint32_t rt, uint32_t off, uint32_t base) { return I(0x26, base, rt, off); }
 constexpr uint32_t sw(uint32_t rt, uint32_t off, uint32_t base) { return I(0x2B, base, rt, off); }
+constexpr uint32_t swl(uint32_t rt, uint32_t off, uint32_t base) { return I(0x2A, base, rt, off); }
+constexpr uint32_t swr(uint32_t rt, uint32_t off, uint32_t base) { return I(0x2E, base, rt, off); }
 constexpr uint32_t mfc0(uint32_t rt, uint32_t rd) { return 0x40000000 | rt << 16 | rd << 11; }
 constexpr uint32_t mtc0(uint32_t rt, uint32_t rd) { return 0x40800000 | rt << 16 | rd << 11; }
 constexpr uint32_t mtc2(uint32_t rt, uint32_t rd) { return 0x48800000 | rt << 16 | rd << 11; }
@@ -254,6 +256,18 @@ void check_bus_errors() {
     n.cpu.run(1);
     CHECK_EQ(n.code(), code(Exc::Dbe));
     CHECK_EQ(n.s.cop0[kEpc], kCode);
+    Machine o({swl(1, 1, 2)});  // a partial store's bus error
+    o.s.gpr[2] = 0xBF900000;
+    o.cpu.run(1);
+    CHECK_EQ(o.code(), code(Exc::Dbe));
+    // psx-spx: the scratchpad holds data only; fetching from it (KUSEG or KSEG0) is a bus error.
+    for (uint32_t target : {0x1F800000u, 0x9F800100u}) {
+        Machine p({jr(1), nop});
+        p.s.gpr[1] = target;
+        p.cpu.run(3);
+        CHECK_EQ(p.code(), code(Exc::Ibe));
+        CHECK_EQ(p.s.cop0[kEpc], target);
+    }
 }
 
 void check_reserved_instruction() {
@@ -298,17 +312,36 @@ void check_user_mode() {
     o.cpu.run(1);
     CHECK_EQ(o.code(), code(Exc::AdEL));
     CHECK_EQ(o.s.cop0[kBadVaddr], kCode);
+    for (uint32_t store : {swl(1, 1, 2), swr(1, 2, 2)}) {  // partial stores fault as stores
+        Machine p({store}, kSrKuc, 0x00001000);
+        p.s.gpr[2] = kData;
+        p.cpu.run(1);
+        CHECK_EQ(p.code(), code(Exc::AdES));
+        CHECK_EQ(p.s.cop0[kBadVaddr], kData + (store == swl(1, 1, 2) ? 1 : 2));
+    }
 }
 
 // With the cache isolated, stores don't reach memory.
 void check_isolated_cache() {
-    Machine m({sw(1, 0, 2), nop}, kSrIsc);
+    Machine m({sw(1, 0, 2), swl(1, 1, 2), swr(1, 2, 2), nop}, kSrIsc);
     m.put(kData, {0x1111});
     m.s.gpr[1] = 0x2222;
     m.s.gpr[2] = kData;
-    m.cpu.run(2);
+    m.cpu.run(4);
     CHECK_EQ(m.word(kData), 0x1111u);
     CHECK_EQ(m.cpu.exceptions(), 0u);
+}
+
+// COP0 registers the PS1 lacks: writes and reads are ignored, each logged once on its own.
+void check_missing_cop0_registers() {
+    Machine m({mtc0(1, 0), mfc0(2, 10), mtc0(1, 1), nop});
+    m.s.gpr[1] = 0x1234;
+    m.s.gpr[2] = 5;
+    m.cpu.run(4);
+    CHECK_EQ(m.s.gpr[2], 0u);
+    CHECK_EQ(lines.size(), 2u);
+    CHECK_EQ(lines.size() < 2 ? "" : lines[1],
+             std::string("cpu: mfc0 from a COP0 register the PS1 doesn't have, read as 0 (at 0x80001004; logged once)"));
 }
 
 // A software interrupt: only Cause bits 8-9 are writable, and the interrupt is taken before
@@ -414,6 +447,7 @@ int main(int argc, char** argv) {
     check_coprocessor_unusable();
     check_user_mode();
     check_isolated_cache();
+    check_missing_cop0_registers();
     check_software_interrupt();
     check_r0();
     for (int i = 1; i + 1 < argc; i += 2) run_program(argv[i], argv[i + 1]);
