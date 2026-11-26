@@ -52,7 +52,7 @@ target_compile_options(ps1_cpu_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_cpu_test COMMAND ps1_cpu_test)
 
 # The devices and the system that runs them with the CPU (#85).
-add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp hw/gpu_port.cpp)
+add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp gpu/gpu.cpp gpu/raster.cpp)
 target_link_libraries(anqa_ps1_system PUBLIC anqa_ps1_interp)
 target_compile_options(anqa_ps1_system PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_ps1_system PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -60,10 +60,18 @@ set_target_properties(anqa_ps1_system PROPERTIES POSITION_INDEPENDENT_CODE ON
 
 # Alone it checks the devices; tools/ps1_testprogs adds a run of the test programs.
 add_executable(ps1_system_test tests/system_test.cpp)
-target_include_directories(ps1_system_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_include_directories(ps1_system_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests  # check.h
+  ${CMAKE_SOURCE_DIR}/host/runner)  # golden.h
 target_link_libraries(ps1_system_test PRIVATE anqa_ps1_system)
 target_compile_options(ps1_system_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_system_test COMMAND ps1_system_test)
+
+# The GPU (#86): commands, rasterizer and display, checked pixel by pixel.
+add_executable(ps1_gpu_test tests/gpu_test.cpp)
+target_include_directories(ps1_gpu_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_link_libraries(ps1_gpu_test PRIVATE anqa_ps1_system)
+target_compile_options(ps1_gpu_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME ps1_gpu_test COMMAND ps1_gpu_test)
 
 # The runtime itself (#83): libanqa_runtime_ps1.so, platform "ps1". Like every runtime it
 # builds against host/include only and never links anqa_host.
@@ -75,6 +83,12 @@ set_target_properties(anqa_runtime_ps1 PROPERTIES CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)  # only rt_get_plugin (RT_EXPORT)
 
 if(NOT ANDROID)  # anqa_run is Linux only
+  # ps1_shot (#86): a BIOS image's screen after N frames, as a PPM and its golden hash.
+  add_executable(ps1_shot tools/ps1_shot.cpp)
+  target_include_directories(ps1_shot PRIVATE ${CMAKE_SOURCE_DIR}/host/runner)  # golden.h
+  target_link_libraries(ps1_shot PRIVATE anqa_ps1_system)
+  target_compile_options(ps1_shot PRIVATE -Wall -Wextra -Werror)
+
   # ctest adds the cross build's emulator (qemu) only to a target command, so the script gets
   # it too, joined with "|" so the list stays one argument.
   string(REPLACE ";" "|" _emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")

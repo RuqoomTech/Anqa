@@ -1,19 +1,25 @@
 // The PS1 system (#85): interrupts, timers, DMA, the GPU's ports and video timing.
 //
 //   ps1_system_test                          each device through the bus, one case each
-//   ps1_system_test <prog.exe> <prog.src>... also runs each test program (tools/ps1_testprogs)
+//   ps1_system_test [--dump <dir>] <prog.exe> <prog.src>...
+//                                            also runs each test program (tools/ps1_testprogs)
 //                                            on the whole system and checks the words it leaves
 //                                            at 0x801F0000 against its "expect <slot> <value>"
-//                                            lines
+//                                            lines. A gpu_<name> program's display must match
+//                                            $ANQA_GOLDEN_DIR/ps1_gpu_<name>.txt; --dump also
+//                                            writes it to <dir>/<program>.ppm, to look at
 //
 // Expected values are worked out by hand from psx-spx. Cycle counts on the video clock come
 // from its NTSC figures (53.693175 MHz, 3413 cycles a scanline, 263 scanlines) over the CPU's
 // 33.8688 MHz, and blanking at GP1(06h) and GP1(07h)'s reset ranges: the first CPU cycle at
 // which the video clock reaches video cycle v is ceil(v * 33868800 / 53693175).
 #include "check.h"
+#include "golden.h"
 #include "system.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -25,6 +31,7 @@ using namespace anqa::ps1;
 namespace {
 
 std::vector<std::string> lines;
+const char* dump_dir;  // --dump
 void capture(void*, const char* message) { lines.emplace_back(message); }
 std::vector<std::string> infos;
 void capture_info(void*, const char* message) { infos.emplace_back(message); }
@@ -162,8 +169,16 @@ void check_timer_clocks() {
     {
         Ps1 p;
         p.w32(kTimer0 + 4, 0x100);  // the dot clock, at cycle 0
-        p.sys.run(56448);  // video cycle 89488 (56448 is 451584 / 8): 11186 dots of 8
-        CHECK_EQ(p.r32(kTimer0), 11186u);
+        p.sys.run(56448);  // video cycle 89488 (56448 is 451584 / 8): 8948 dots of 10 (256 wide)
+        CHECK_EQ(p.r32(kTimer0), 8948u);
+    }
+    {
+        Ps1 p;
+        p.w32(kTimer0 + 4, 0x100);
+        p.sys.run(28224);  // video cycle 44744: 4474 dots of 10
+        p.w32(kGp1, 0x08000001);  // 320 wide: dots of 8 from here
+        p.sys.run(28224);  // to video cycle 89488: dots 5593 to 11186 of 8
+        CHECK_EQ(p.r32(kTimer0), 4474u + 5593u);
     }
     {
         Ps1 p;
@@ -318,6 +333,31 @@ uint32_t le32(const std::vector<uint8_t>& b, size_t at) {
     return b[at] | b[at + 1] << 8 | b[at + 2] << 16 | static_cast<uint32_t>(b[at + 3]) << 24;
 }
 
+// A GPU program's display (ADR 0013: the same pixels on every platform) against its golden
+// hash, the FNV-1a 64 of its RGBA8 pixels like anqa_run --golden's.
+void check_display(System& sys, const std::string& name) {
+    const Gpu& gpu = sys.gpu();
+    const uint32_t w = gpu.display_width(), h = gpu.display_height();
+    std::vector<uint8_t> rgba(size_t{w} * h * 4);
+    gpu.display_rgba(rgba.data());
+    const uint64_t hash = golden::fnv1a64(rgba.data(), rgba.size());
+    if (dump_dir) {
+        std::ofstream ppm(std::string(dump_dir) + "/" + name + ".ppm", std::ios::binary);
+        ppm << "P6\n" << w << " " << h << "\n255\n";
+        for (size_t i = 0; i < rgba.size(); i += 4) ppm.write(reinterpret_cast<const char*>(&rgba[i]), 3);
+        CHECK(ppm.good());
+    }
+    const char* dir = std::getenv("ANQA_GOLDEN_DIR");
+    uint64_t want = 0;
+    const std::string path = std::string(dir ? dir : ".") + "/ps1_" + name + ".txt";
+    const bool have = golden::read(path.c_str(), &want);
+    if (!have || hash != want) {
+        std::fprintf(stderr, "%s: display %ux%u hash %016llx, golden %s\n", name.c_str(), w, h,
+                     static_cast<unsigned long long>(hash), have ? "differs" : ("missing: " + path).c_str());
+    }
+    CHECK(have && hash == want);
+}
+
 // Loads the EXE's body at its load address and runs it from its entry, in kernel mode with
 // exceptions to 80000080h, until crt0's closing loop. It runs in chunks, so the slices are the
 // system's own (an I/O write ending one early included); past the end it only loops.
@@ -367,13 +407,17 @@ void run_program(const char* exe_path, const char* src_path) {
         if (l.rfind("cpu:", 0) == 0) std::fprintf(stderr, "%s: %s\n", exe_path, l.c_str());
         CHECK(l.rfind("cpu:", 0) != 0);
     }
+    const std::string name = std::filesystem::path(exe_path).stem().string();
+    if (name.rfind("gpu_", 0) == 0) check_display(p.sys, name);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc % 2 != 1) {
-        std::fprintf(stderr, "usage: ps1_system_test [<program.exe> <program source>]...\n");
+    int first = 1;
+    if (argc >= 3 && std::string(argv[1]) == "--dump") dump_dir = argv[2], first = 3;
+    if ((argc - first) % 2 != 0) {
+        std::fprintf(stderr, "usage: ps1_system_test [--dump <dir>] [<program.exe> <program source>]...\n");
         return 2;
     }
     check_video_timing();
@@ -386,6 +430,6 @@ int main(int argc, char** argv) {
     check_dma_ordering_table();
     check_dma_gpu_and_dicr();
     check_gpu_status();
-    for (int i = 1; i + 1 < argc; i += 2) run_program(argv[i], argv[i + 1]);
+    for (int i = first; i + 1 < argc; i += 2) run_program(argv[i], argv[i + 1]);
     return check_result();
 }

@@ -6,8 +6,8 @@
 #pragma once
 
 #include "cpu/interp.h"
+#include "gpu/gpu.h"
 #include "hw/dma.h"
-#include "hw/gpu_port.h"
 #include "hw/irq.h"
 #include "hw/timers.h"
 #include "mem/bus.h"
@@ -41,7 +41,7 @@ public:
     Bus& bus() { return bus_; }
     Interpreter& cpu() { return cpu_; }
     Irq& irq() { return irq_; }
-    GpuPort& gpu() { return gpu_; }
+    Gpu& gpu() { return gpu_; }
 
 private:
     bool io_read(uint32_t reg, uint32_t* v) override;
@@ -55,12 +55,13 @@ private:
     Interpreter cpu_;
     Irq irq_;
     Timers timers_;
-    GpuPort gpu_;
+    Gpu gpu_;
     Dma dma_;
     bool hblank_ = false, vblank_ = false;
     uint32_t line_ = 0;
     uint64_t frames_ = 0;
     uint64_t next_video_ = 0;  // the cycle of the next blanking edge or scanline start
+    uint32_t dot_divider_ = 10;  // the GPU's, as the timers have it
 };
 
 }  // namespace anqa::ps1

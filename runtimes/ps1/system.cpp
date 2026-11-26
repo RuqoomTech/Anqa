@@ -7,7 +7,7 @@
 namespace anqa::ps1 {
 
 System::System(LogFn log, void* user, LogFn info)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(info ? info : log, user), dma_(bus_, irq_, log, user) {
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), dma_(bus_, irq_, log, user) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
     video(false);
@@ -60,7 +60,7 @@ bool System::io_read(uint32_t reg, uint32_t* v) {
         update_interrupt();  // counting up to now may have raised an IRQ
     } else if (Dma::claims(reg)) {
         *v = dma_.read(reg);
-    } else if (GpuPort::claims(reg)) {
+    } else if (Gpu::claims(reg)) {
         *v = gpu_.read(reg);
     } else {
         return false;
@@ -76,8 +76,13 @@ bool System::io_write(uint32_t reg, uint32_t v, uint32_t bytes) {
         cpu_.stop();  // the timer's next IRQ may have moved: end the slice and look again
     } else if (Dma::claims(reg)) {
         dma_.write(reg, v, bytes);
-    } else if (GpuPort::claims(reg)) {
+    } else if (Gpu::claims(reg)) {
         gpu_.write(reg, v);
+        if (gpu_.dot_divider() != dot_divider_) {  // GP1(08h) changed the width: timer 0's dot clock
+            dot_divider_ = gpu_.dot_divider();
+            timers_.set_dot_divider(dot_divider_, now());
+            cpu_.stop();
+        }
     } else {
         return false;
     }

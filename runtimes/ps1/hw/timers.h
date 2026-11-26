@@ -30,6 +30,8 @@ public:
     // The cycle of the next IRQ a timer can raise on a clock counted in cycles; UINT64_MAX if
     // none. HBlank-clocked and paused timers change only at blanking edges.
     uint64_t next_event(uint64_t now) const;
+    // Timer 0's dot clock: video cycles a dot, from the GPU's display width (GP1(08h)).
+    void set_dot_divider(uint32_t divider, uint64_t now);
 
 private:
     struct Timer {
@@ -50,6 +52,7 @@ private:
     Irq& irq_;
     std::array<Timer, 3> t_{};
     bool hblank_ = false, vblank_ = false;
+    uint64_t dot_divider_ = 10;  // 256 dots a line, the GPU's width after reset
 };
 
 }  // namespace anqa::ps1
