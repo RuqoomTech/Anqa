@@ -102,6 +102,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] Test toolchain: our own PS1 test programs built with clang (`mipsel`) and lld
 - [x] Disc and executable reader: CUE with several BINs, ISO9660, `SYSTEM.CNF`, PS-X EXE; `ps1_info` tool
 - [x] MIPS R3000A decoder, COP0 and GTE instructions included
+- [x] PS1 game database: Redump's datfile (every verified PS1 disc and its file hashes) plus our releases (manifest links, serials, status) in `manifests/db/`, checked by `tools/games_db/check.py` (ADR 0012)
 - [x] Runtime skeleton: `rt_plugin`, memory map and mirrors, the user's BIOS from the imports root
 - [ ] Interpreter: every CPU instruction, delay slots, exceptions, COP0
 - [ ] Interrupts, timers, DMA and VBlank; the BIOS runs to its first GPU command
@@ -219,4 +220,4 @@ Running PC games directly is a long-term idea, not planned.
 - [ ] Public launch titles: no existing free port, lower legal exposure
 - [ ] Trademark, domain and Play Store checks for "Anqa"
 - [ ] Ads SDK
-- [ ] Legal counsel, before any public release
+- [ ] Legal counsel, before any public release (including Redump's unlicensed datfile, ADR 0012)

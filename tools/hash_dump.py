@@ -36,7 +36,7 @@ def main() -> int:
         print(f"{os.path.basename(path)}")
         print(f"  size   = {r['size']}")
         print(f"  sha256 = \"{r['sha256']}\"")
-        print(f"  sha1   = {r['sha1']}")
+        print(f"  sha1   = \"{r['sha1']}\"")
         print(f"  md5    = {r['md5']}")
     return 0
 

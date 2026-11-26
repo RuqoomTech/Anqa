@@ -1,0 +1,24 @@
+# PS1 game database: the releases we work on, one [[game]] per release (ADR 0012).
+# Every PS1 disc Redump has verified is in redump-ps1.dat, Redump's datfile kept as
+# downloaded; this file adds our id, manifest link and status. Checked by
+# tools/games_db/check.py (ctest games_db). Keep entries sorted by id.
+#
+# id       lowercase release id, the same as manifests/<id>.toml once that exists
+# title    the game's title
+# region   NTSC-U | NTSC-J | PAL
+# redump   the game's name in redump-ps1.dat; the manifest's [[dump]] files, sizes and
+#          sha1s must equal that entry's
+# serials  optional, one per disc (ABCD-12345, or ABC-123456 on a few educational discs),
+#          from the BOOT line of SYSTEM.CNF as ps1_info prints it:
+#          drop the path and ";1", "_" becomes "-", drop the "." (cdrom:\SLUS_012.34;1 is SLUS-01234)
+# status   untested | boots (reaches the title screen) | playable (start to finish on the
+#          S26 Ultra). boots and playable need the manifest
+# notes    optional
+
+[[game]]
+id      = "ridge-racer-ntsc-u"
+title   = "Ridge Racer"
+region  = "NTSC-U"
+redump  = "Ridge Racer (USA)"
+serials = ["SCUS-94300"]
+status  = "untested"
