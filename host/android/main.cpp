@@ -69,6 +69,17 @@ int main(int argc, char** argv) {
         if (stat(o.imports.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) o.imports.clear();  // else run() would refuse it
     }
     if (o.imports.empty()) log(PHAL_LOG_WARN, "app: no imports directory; runtimes see no imports");
+    // shortcut: one saves directory per runtime (#88), so every game shares its memory card;
+    // game packs (Phase 3) give each game its own.
+    if (files) {
+        o.saves = std::string(files) + "/saves";
+        mkdir(o.saves.c_str(), 0700);
+        o.saves += "/" + runtime;
+        mkdir(o.saves.c_str(), 0700);
+        struct stat st {};
+        if (stat(o.saves.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) o.saves.clear();
+    }
+    if (o.saves.empty()) log(PHAL_LOG_WARN, "app: no saves directory; runtimes keep no saves");
     uint64_t frames = 0;
     const int code = anqa_run::run(o, &frames);
     std::snprintf(line, sizeof line, "app: exit %d after %llu frames", code, static_cast<unsigned long long>(frames));

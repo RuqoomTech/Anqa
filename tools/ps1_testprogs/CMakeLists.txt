@@ -92,19 +92,25 @@ add_custom_command(OUTPUT ${_cases}.bin
 add_custom_target(ps1_mips_cases ALL DEPENDS ${_cases}.bin)
 add_test(NAME ps1_mips_cases COMMAND ps1_mips_test ${_cases}.bin ${_cases_src})
 
-# The plugin test's boot ROM (#86): our own code at BFC00000h, padded to 512 KiB, run as the
-# BIOS by anqa_run; its last frame must match tools/golden/ps1_gpu_rom.txt (on lavapipe).
+# Boot ROMs for the plugin tests: our own code at BFC00000h, padded to 512 KiB, run as the
+# BIOS by anqa_run. gpu_rom (#86): its last frame must match tools/golden/ps1_gpu_rom.txt (on
+# lavapipe). sio_rom (#88): a memory card sector written through SIO0, kept across two runs.
+function(anqa_ps1_rom name comment)
+  set(rom ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_custom_command(OUTPUT ${rom}.bin
+    BYPRODUCTS ${rom}.o ${rom}.elf
+    COMMAND ${CMAKE_COMMAND} -E rm -f ${rom}.bin
+    COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -c ${_dir}/rom/${name}.S -o ${rom}.o
+    COMMAND ${ANQA_LD_LLD} -T ${_dir}/rom/rom.ld -o ${rom}.elf ${rom}.o
+    COMMAND ${Python3_EXECUTABLE} ${_dir}/lint.py --objdump ${ANQA_LLVM_OBJDUMP} ${rom}.elf
+    COMMAND ${ANQA_LLVM_OBJCOPY} -O binary ${rom}.elf ${rom}.bin
+    DEPENDS ${_dir}/rom/${name}.S ${_dir}/rom/rom.ld ${_dir}/lint.py ${CMAKE_CURRENT_LIST_FILE}
+    COMMENT "${comment}" VERBATIM)
+  add_custom_target(ps1_${name} ALL DEPENDS ${rom}.bin)
+endfunction()
+anqa_ps1_rom(gpu_rom "PS1 GPU test ROM")
+anqa_ps1_rom(sio_rom "PS1 memory card test ROM")
 set(_rom ${CMAKE_CURRENT_BINARY_DIR}/gpu_rom)
-add_custom_command(OUTPUT ${_rom}.bin
-  BYPRODUCTS ${_rom}.o ${_rom}.elf
-  COMMAND ${CMAKE_COMMAND} -E rm -f ${_rom}.bin
-  COMMAND ${CMAKE_C_COMPILER} ${ANQA_PS1_CFLAGS} -c ${_dir}/rom/gpu_rom.S -o ${_rom}.o
-  COMMAND ${ANQA_LD_LLD} -T ${_dir}/rom/rom.ld -o ${_rom}.elf ${_rom}.o
-  COMMAND ${Python3_EXECUTABLE} ${_dir}/lint.py --objdump ${ANQA_LLVM_OBJDUMP} ${_rom}.elf
-  COMMAND ${ANQA_LLVM_OBJCOPY} -O binary ${_rom}.elf ${_rom}.bin
-  DEPENDS ${_dir}/rom/gpu_rom.S ${_dir}/rom/rom.ld ${_dir}/lint.py ${CMAKE_CURRENT_LIST_FILE}
-  COMMENT "PS1 GPU test ROM" VERBATIM)
-add_custom_target(ps1_gpu_rom ALL DEPENDS ${_rom}.bin)
 string(REPLACE ";" "|" _emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")
 add_test(NAME ps1_runtime_rom
   COMMAND ${CMAKE_COMMAND} -DANQA_RUN=$<TARGET_FILE:anqa_run> -DPLUGIN=$<TARGET_FILE:anqa_runtime_ps1>
@@ -118,3 +124,10 @@ set_tests_properties(ps1_runtime_rom PROPERTIES TIMEOUT 120
 add_test(NAME ps1_shot_rom COMMAND ps1_shot ${_rom}.bin 1 ${CMAKE_CURRENT_BINARY_DIR}/gpu_rom.ppm)
 file(STRINGS ${CMAKE_SOURCE_DIR}/tools/golden/ps1_gpu_rom.txt _rom_hash REGEX "^[0-9a-f]+$")
 set_tests_properties(ps1_shot_rom PROPERTIES PASS_REGULAR_EXPRESSION "ps1_shot: 320x240 hash ${_rom_hash}")
+add_test(NAME ps1_runtime_card
+  COMMAND ${CMAKE_COMMAND} -DANQA_RUN=$<TARGET_FILE:anqa_run> -DPLUGIN=$<TARGET_FILE:anqa_runtime_ps1>
+    -DEMULATOR=${_emulator} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/card_test
+    -DCARD_ROM=${CMAKE_CURRENT_BINARY_DIR}/sio_rom.bin
+    -P ${CMAKE_SOURCE_DIR}/runtimes/ps1/tests/run_plugin.cmake)
+set_tests_properties(ps1_runtime_card PROPERTIES TIMEOUT 120
+  SKIP_REGULAR_EXPRESSION "ps1 plugin test: skipped" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")

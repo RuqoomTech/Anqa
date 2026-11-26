@@ -7,6 +7,7 @@
 #include "disc/cue.h"
 #include "disc/disc.h"
 #include "hw/video.h"
+#include "input.h"
 #include "rt_plugin.h"
 #include "system.h"
 
@@ -22,6 +23,7 @@ using anqa::ps1::BootExe;
 using anqa::ps1::Disc;
 using anqa::ps1::kBiosBytes;
 using anqa::ps1::Source;
+using anqa::ps1::MemoryCard;
 using anqa::ps1::System;
 
 // The user's BIOS dump, at the top of the imports root. For now the user copies it there
@@ -30,6 +32,8 @@ constexpr const char kBiosPath[] = "ps1-bios.bin";
 // The user's disc dump: its CUE sheet under this name, its BIN files beside it under the names
 // it gives. The launcher's game import (Phase 3) will put them there.
 constexpr const char kDiscPath[] = "ps1-disc.cue";
+// Slot 1's memory card, at the top of the saves root: the card's bytes, nothing else (ADR 0016).
+constexpr const char kCardPath[] = "memcard1.mcd";
 // A PS1 frame in nanoseconds: 263 scanlines of 3413 cycles of the NTSC video clock.
 constexpr double kFrameNs = 1e9 * anqa::ps1::kLines * anqa::ps1::kVideoPerLine / 53693175.0;
 constexpr double kCpuHz = 33868800.0;  // the CPU clock, 44100 Hz * 768
@@ -42,6 +46,8 @@ bool started;    // whether last_ns is set
 double last_ns;  // the host clock at the last host frame
 double due;      // PS1 cycles owed, the fraction carried over
 std::optional<BootExe> boot_exe;  // the disc's, until the CPU is seen running it
+phal_file* card_file;  // nullptr: the card lives in memory only, or there is none
+bool card_failed;      // a write to card_file failed (logged once)
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
@@ -310,6 +316,88 @@ void watch_boot() {
     boot_exe.reset();
 }
 
+// Opens slot 1's card file, creating a formatted card if there is none. A file of any other
+// size is never touched: the slot is left empty instead. Without a saves root the card lives
+// in memory only.
+void load_card() {
+    MemoryCard& card = ps1->card();
+    int r = host->file_open(PHAL_ROOT_SAVES, kCardPath, PHAL_OPEN_READ | PHAL_OPEN_WRITE, &card_file);
+    if (r != PHAL_OK) {
+        card_file = nullptr;
+        phal_logf(host, PHAL_LOG_WARN, "ps1: can't open %s in the saves root (error %d): the memory card won't be kept",
+                  kCardPath, r);
+        return;
+    }
+    const int64_t size = host->file_size(card_file);
+    if (size < 0) {
+        r = static_cast<int>(size);
+    } else if (size == 0) {  // new: written whole now
+        r = host->file_write_at(card_file, 0, card.data().data(), MemoryCard::kBytes) == MemoryCard::kBytes ? PHAL_OK
+                                                                                                         : PHAL_ERR_IO;
+        if (r == PHAL_OK) {
+            phal_logf(host, PHAL_LOG_INFO, "ps1: memory card %s created", kCardPath);
+            return;
+        }
+        // A part-written file would be refused for its size on every later start: remove it.
+        host->file_close(card_file);
+        card_file = nullptr;
+        host->file_remove(PHAL_ROOT_SAVES, kCardPath);
+        phal_logf(host, PHAL_LOG_ERROR, "ps1: can't create %s: slot 1 is empty", kCardPath);
+        ps1->sio().connect(0, &ps1->pad(), nullptr);
+        return;
+    } else if (size == MemoryCard::kBytes) {
+        r = host->file_read_at(card_file, 0, card.data().data(), MemoryCard::kBytes) == MemoryCard::kBytes ? PHAL_OK
+                                                                                                        : PHAL_ERR_IO;
+        if (r == PHAL_OK) {
+            phal_logf(host, PHAL_LOG_INFO, "ps1: memory card %s loaded", kCardPath);
+            return;
+        }
+    }
+    if (r == PHAL_OK) {
+        phal_logf(host, PHAL_LOG_ERROR, "ps1: %s is %lld bytes, not %u: left alone, slot 1 is empty", kCardPath,
+                  static_cast<long long>(size), MemoryCard::kBytes);
+    } else {
+        phal_logf(host, PHAL_LOG_ERROR, "ps1: can't read %s (error %d): slot 1 is empty", kCardPath, r);
+    }
+    host->file_close(card_file);
+    card_file = nullptr;
+    ps1->sio().connect(0, &ps1->pad(), nullptr);
+}
+
+// Writes the sectors the game wrote since the last call. A failed write stays dirty and is
+// tried again next time.
+void save_card() {
+    MemoryCard& card = ps1->card();
+    if (!card.dirty().any()) return;
+    if (!card_file) {
+        card.dirty().reset();
+        return;
+    }
+    for (uint32_t s = 0; s < MemoryCard::kSectors; ++s) {
+        if (!card.dirty()[s]) continue;
+        const uint64_t at = uint64_t{s} * MemoryCard::kSectorBytes;
+        const int64_t n = host->file_write_at(card_file, at, card.data().data() + at, MemoryCard::kSectorBytes);
+        if (n == MemoryCard::kSectorBytes) {
+            card.dirty().reset(s);
+        } else if (!card_failed) {
+            card_failed = true;
+            phal_logf(host, PHAL_LOG_ERROR, "ps1: can't write %s (result %lld): retrying", kCardPath,
+                      static_cast<long long>(n));
+        }
+    }
+}
+
+// Every connected host pad drives port 1's pad.
+void read_pads() {
+    uint16_t buttons = 0;
+    for (uint32_t i = 0; i < PHAL_MAX_PADS; ++i) {
+        phal_pad p{};
+        p.size = sizeof p;
+        if (host->input_pad(i, &p) == PHAL_OK) buttons |= anqa::ps1::pad_buttons(p);
+    }
+    ps1->pad().set_buttons(buttons);
+}
+
 int p_init(const phal_api* api) {
     host = api;
     return PHAL_OK;
@@ -323,6 +411,8 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     int r = load_bios();
     if (r == PHAL_OK) r = load_disc();
     if (r != PHAL_OK) return r;
+    card_failed = false;
+    load_card();
     started = false;
     due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
     const phal_vulkan* pv = host->video_vulkan();
@@ -347,8 +437,10 @@ void run_due_cycles() {
 }
 
 int p_run_frame() {
+    read_pads();
     run_due_cycles();
     watch_boot();
+    save_card();
     int r = screen_configure(ps1->gpu().display_width(), ps1->gpu().display_height());
     phal_frame frame{};
     frame.size = sizeof frame;
@@ -362,6 +454,11 @@ int p_load_state(const void*, size_t) { return PHAL_ERR_UNSUPPORTED; }
 
 void p_shutdown() {
     screen_destroy();  // every end_frame waited for the GPU
+    if (card_file) {
+        save_card();
+        host->file_close(card_file);
+        card_file = nullptr;
+    }
     if (ps1) {
         auto& cpu = ps1->cpu();
         phal_logf(host, PHAL_LOG_INFO,

@@ -1,10 +1,12 @@
 # The PS1 runtime through the plugin loader and anqa_run (#83):
 #   cmake -DANQA_RUN=<anqa_run> -DPLUGIN=<libanqa_runtime_ps1.so> -DWORK=<dir>
-#         [-DEMULATOR=<command|args>] [-DROM=<rom.bin> -DGOLDEN=<file>] -P run_plugin.cmake
+#         [-DEMULATOR=<command|args>] [-DROM=<rom.bin> -DGOLDEN=<file> | -DCARD_ROM=<rom.bin>]
+#         -P run_plugin.cmake
 # EMULATOR runs a cross-built anqa_run (qemu), its arguments separated by "|".
 # Imports roots made here: a 512 KiB stand-in BIOS (filler bytes, never a dump), one of the
 # wrong size, none, and the stand-in with a filler disc, a CUE sheet without its BIN, or one that won't open. With ROM, only that ROM (#86: our own GPU test ROM, never a
-# dump) as the BIOS, its last frame checked against GOLDEN. Skipped without a Vulkan device
+# dump) as the BIOS, its last frame checked against GOLDEN. With CARD_ROM (#88: our own
+# memory card ROM), its card file across two runs with --saves. Skipped without a Vulkan device
 # unless ANQA_REQUIRE_VULKAN=1.
 cmake_minimum_required(VERSION 3.16)
 
@@ -58,6 +60,39 @@ function(check dir want)
     set(match2 "${CMAKE_MATCH_2}" PARENT_SCOPE)
   endforeach()
 endfunction()
+
+if(DEFINED CARD_ROM)
+  # #88: the ROM (sio_rom.S) adds 1 to each byte of the card's sector 100. The first run
+  # creates a formatted card file (01h there), the second loads it (02h).
+  file(MAKE_DIRECTORY ${WORK}/card ${WORK}/saves ${WORK}/odd)
+  file(COPY_FILE ${CARD_ROM} ${WORK}/card/ps1-bios.bin)
+  set(card ${WORK}/saves/memcard1.mcd)
+  set(extra --saves ${WORK}/saves)
+  check(card 0 "ps1: memory card (memcard1.mcd) created")
+  if(NOT DEFINED match1)  # skipped
+    return()
+  endif()
+  check(card 0 "ps1: memory card memcard1.mcd loaded")
+  file(SIZE ${card} size)
+  file(READ ${card} header LIMIT 2 HEX)
+  file(READ ${card} sector OFFSET 12800 LIMIT 128 HEX)
+  string(REPEAT "02" 128 want)
+  if(NOT size EQUAL 131072 OR NOT header STREQUAL "4d43" OR NOT sector STREQUAL want)
+    message(FATAL_ERROR "card: ${size} bytes, header ${header}, sector 100:\n${sector}")
+  endif()
+  # A file of another size is left alone; without a saves root the card isn't kept.
+  string(REPEAT "A" 1000 odd)
+  file(WRITE ${WORK}/odd/memcard1.mcd "${odd}")
+  set(extra --saves ${WORK}/odd)
+  check(card 0 "ps1: memcard1.mcd is 1000 bytes, not 131072: left alone, slot 1 is empty")
+  file(SIZE ${WORK}/odd/memcard1.mcd size)
+  if(NOT size EQUAL 1000)
+    message(FATAL_ERROR "odd: the card file was changed to ${size} bytes")
+  endif()
+  set(extra)
+  check(card 0 "ps1: can't open memcard1.mcd in the saves root \\(error -?[0-9]+\\): the memory card won't be kept")
+  return()
+endif()
 
 if(DEFINED ROM)
   # The ROM draws in its first few hundred cycles, so both frames show it; the second one is
