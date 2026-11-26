@@ -31,6 +31,9 @@ Progress: docs/PROGRESS.md.
 - Allowed third-party code elsewhere (host layer, build, tests): MIT, BSD, zlib,
   Apache-2.0 only. New dependency = new ADR in docs/decisions/ with its license,
   before the code lands.
+- One owner-approved exception: Redump's PS1 datfile (`manifests/db/redump-ps1.dat`),
+  which has no license (ADR 0012, owner, 2026-11-25). It is not a precedent: any other
+  unlicensed data or code needs the owner's own decision and its own ADR.
 - Never commit disc images, BIOS, firmware or game assets. Generated game code
   lives only in games-private/ (its own private repo, never public).
 - Game packs contain code, patches and manifests only. Never put game assets in a pack.
