@@ -1,7 +1,7 @@
 // The PS1 runtime (#83, #84, #85, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. It loads
 // the user's BIOS from the imports root and runs the system (CPU, interrupts, timers, DMA) at
-// the PS1's frame rate, showing black frames until the GPU (#86). It reaches the device only
-// through phal_api.
+// the PS1's frame rate, and shows the GPU's display (#86, ADR 0013). It reaches the device
+// only through phal_api.
 #include "hw/video.h"
 #include "rt_plugin.h"
 #include "system.h"
@@ -19,7 +19,6 @@ using anqa::ps1::System;
 // The user's BIOS dump, at the top of the imports root. For now the user copies it there
 // under this name; the launcher's BIOS import (Phase 3) will name it.
 constexpr const char kBiosPath[] = "ps1-bios.bin";
-constexpr uint32_t kWidth = 640, kHeight = 480;
 // A PS1 frame in nanoseconds: 263 scanlines of 3413 cycles of the NTSC video clock.
 constexpr double kFrameNs = 1e9 * anqa::ps1::kLines * anqa::ps1::kVideoPerLine / 53693175.0;
 constexpr double kCpuHz = 33868800.0;  // the CPU clock, 44100 Hz * 768
@@ -35,40 +34,64 @@ double due;      // PS1 cycles owed, the fraction carried over
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
 
-// One command buffer that clears the frame to black and leaves it as phal.h asks.
-struct Black {
+// The display's way to the screen (ADR 0013): each frame the GPU's display area goes as RGBA8
+// into a host-visible staging buffer, and one command buffer copies it into the frame image
+// and leaves that as phal.h asks.
+constexpr uint32_t kMaxWidth = 640, kMaxHeight = 480;
+constexpr VkDeviceSize kStagingBytes = VkDeviceSize{kMaxWidth} * kMaxHeight * 4;
+
+struct Screen {
     PFN_vkDestroyCommandPool DestroyCommandPool = nullptr;
     PFN_vkBeginCommandBuffer BeginCommandBuffer = nullptr;
     PFN_vkEndCommandBuffer EndCommandBuffer = nullptr;
     PFN_vkCmdPipelineBarrier CmdPipelineBarrier = nullptr;
-    PFN_vkCmdClearColorImage CmdClearColorImage = nullptr;
+    PFN_vkCmdCopyBufferToImage CmdCopyBufferToImage = nullptr;
+    PFN_vkDestroyBuffer DestroyBuffer = nullptr;
+    PFN_vkFreeMemory FreeMemory = nullptr;
     VkDevice dev = VK_NULL_HANDLE;
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
-} black;
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    uint8_t* mapped = nullptr;
+    uint32_t width = 0, height = 0;  // the frame image's size, as last configured
+} screen;
 
-void black_destroy() {
-    if (black.pool) black.DestroyCommandPool(black.dev, black.pool, nullptr);  // frees black.cmd
-    black = Black{};
+void screen_destroy() {
+    if (screen.pool) screen.DestroyCommandPool(screen.dev, screen.pool, nullptr);  // frees screen.cmd
+    if (screen.staging) screen.DestroyBuffer(screen.dev, screen.staging, nullptr);
+    if (screen.memory) screen.FreeMemory(screen.dev, screen.memory, nullptr);  // unmaps it
+    screen = Screen{};
 }
 
-int black_create(const phal_vulkan& pv) {
-    auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(pv.get_instance_proc_addr(pv.instance, "vkGetDeviceProcAddr"));
-    if (!gdpa) return PHAL_ERR_UNSUPPORTED;
+int screen_create(const phal_vulkan& pv) {
+    const auto gipa = pv.get_instance_proc_addr;
+    auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(pv.instance, "vkGetDeviceProcAddr"));
+    auto memory_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(
+        gipa(pv.instance, "vkGetPhysicalDeviceMemoryProperties"));
+    if (!gdpa || !memory_properties) return PHAL_ERR_UNSUPPORTED;
     const auto get = [&](const char* name) { return gdpa(pv.device, name); };
     auto create_pool = reinterpret_cast<PFN_vkCreateCommandPool>(get("vkCreateCommandPool"));
     auto allocate = reinterpret_cast<PFN_vkAllocateCommandBuffers>(get("vkAllocateCommandBuffers"));
-    black.DestroyCommandPool = reinterpret_cast<PFN_vkDestroyCommandPool>(get("vkDestroyCommandPool"));
-    black.BeginCommandBuffer = reinterpret_cast<PFN_vkBeginCommandBuffer>(get("vkBeginCommandBuffer"));
-    black.EndCommandBuffer = reinterpret_cast<PFN_vkEndCommandBuffer>(get("vkEndCommandBuffer"));
-    black.CmdPipelineBarrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get("vkCmdPipelineBarrier"));
-    black.CmdClearColorImage = reinterpret_cast<PFN_vkCmdClearColorImage>(get("vkCmdClearColorImage"));
-    if (!create_pool || !allocate || !black.DestroyCommandPool || !black.BeginCommandBuffer ||
-        !black.EndCommandBuffer || !black.CmdPipelineBarrier || !black.CmdClearColorImage) {
-        black = Black{};
+    auto create_buffer = reinterpret_cast<PFN_vkCreateBuffer>(get("vkCreateBuffer"));
+    auto requirements = reinterpret_cast<PFN_vkGetBufferMemoryRequirements>(get("vkGetBufferMemoryRequirements"));
+    auto allocate_memory = reinterpret_cast<PFN_vkAllocateMemory>(get("vkAllocateMemory"));
+    auto bind = reinterpret_cast<PFN_vkBindBufferMemory>(get("vkBindBufferMemory"));
+    auto map = reinterpret_cast<PFN_vkMapMemory>(get("vkMapMemory"));
+    screen.DestroyCommandPool = reinterpret_cast<PFN_vkDestroyCommandPool>(get("vkDestroyCommandPool"));
+    screen.BeginCommandBuffer = reinterpret_cast<PFN_vkBeginCommandBuffer>(get("vkBeginCommandBuffer"));
+    screen.EndCommandBuffer = reinterpret_cast<PFN_vkEndCommandBuffer>(get("vkEndCommandBuffer"));
+    screen.CmdPipelineBarrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get("vkCmdPipelineBarrier"));
+    screen.CmdCopyBufferToImage = reinterpret_cast<PFN_vkCmdCopyBufferToImage>(get("vkCmdCopyBufferToImage"));
+    screen.DestroyBuffer = reinterpret_cast<PFN_vkDestroyBuffer>(get("vkDestroyBuffer"));
+    screen.FreeMemory = reinterpret_cast<PFN_vkFreeMemory>(get("vkFreeMemory"));
+    if (!create_pool || !allocate || !create_buffer || !requirements || !allocate_memory || !bind || !map ||
+        !screen.DestroyCommandPool || !screen.BeginCommandBuffer || !screen.EndCommandBuffer ||
+        !screen.CmdPipelineBarrier || !screen.CmdCopyBufferToImage || !screen.DestroyBuffer || !screen.FreeMemory) {
+        screen = Screen{};
         return PHAL_ERR_UNSUPPORTED;
     }
-    black.dev = pv.device;
+    screen.dev = pv.device;
     VkCommandPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -77,11 +100,39 @@ int black_create(const phal_vulkan& pv) {
     cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cai.commandBufferCount = 1;
-    if (create_pool(black.dev, &pci, nullptr, &black.pool) != VK_SUCCESS ||
-        (cai.commandPool = black.pool, allocate(black.dev, &cai, &black.cmd)) != VK_SUCCESS) {
-        black_destroy();
+    VkBufferCreateInfo bci{};
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = kStagingBytes;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (create_pool(screen.dev, &pci, nullptr, &screen.pool) != VK_SUCCESS ||
+        (cai.commandPool = screen.pool, allocate(screen.dev, &cai, &screen.cmd)) != VK_SUCCESS ||
+        create_buffer(screen.dev, &bci, nullptr, &screen.staging) != VK_SUCCESS) {
+        screen_destroy();
         return PHAL_ERR_NO_MEMORY;
     }
+    // Host-visible and coherent: the CPU's writes reach the GPU at the next submit.
+    VkMemoryRequirements req{};
+    requirements(screen.dev, screen.staging, &req);
+    VkPhysicalDeviceMemoryProperties props{};
+    memory_properties(pv.physical_device, &props);
+    const VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    uint32_t type = props.memoryTypeCount;
+    for (uint32_t i = 0; i < props.memoryTypeCount && type == props.memoryTypeCount; ++i) {
+        if ((req.memoryTypeBits >> i & 1) && (props.memoryTypes[i].propertyFlags & want) == want) type = i;
+    }
+    VkMemoryAllocateInfo mai{};
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = type;
+    void* mapped = nullptr;
+    if (type == props.memoryTypeCount || allocate_memory(screen.dev, &mai, nullptr, &screen.memory) != VK_SUCCESS ||
+        bind(screen.dev, screen.staging, screen.memory, 0) != VK_SUCCESS ||
+        map(screen.dev, screen.memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) {
+        screen_destroy();
+        return PHAL_ERR_NO_MEMORY;
+    }
+    screen.mapped = static_cast<uint8_t*>(mapped);
     return PHAL_OK;
 }
 
@@ -99,27 +150,39 @@ VkImageMemoryBarrier barrier(VkImage image, VkImageLayout from, VkImageLayout to
     return b;
 }
 
-// Records the clear into the begun frame and ends it: end_frame's result, or
-// PHAL_ERR_NO_MEMORY if Vulkan fails first.
-int black_frame(const phal_frame& frame) {
+// Sizes the frame image to the display; called between frames.
+int screen_configure(uint32_t width, uint32_t height) {
+    if (width == screen.width && height == screen.height) return PHAL_OK;
+    const int r = host->video_configure(width, height);
+    if (r == PHAL_OK) screen.width = width, screen.height = height;
+    return r;
+}
+
+// Fills the staging buffer with the display, records its copy into the begun frame and ends
+// it: end_frame's result, or PHAL_ERR_NO_MEMORY if Vulkan fails first. The staging buffer is
+// free to write: the last end_frame waited for the GPU.
+int screen_frame(const phal_frame& frame) {
+    if (frame.width != screen.width || frame.height != screen.height) return PHAL_ERR_STATE;
+    ps1->gpu().display_rgba(screen.mapped);
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (black.BeginCommandBuffer(black.cmd, &begin) != VK_SUCCESS) return PHAL_ERR_NO_MEMORY;
+    if (screen.BeginCommandBuffer(screen.cmd, &begin) != VK_SUCCESS) return PHAL_ERR_NO_MEMORY;
     const VkImageMemoryBarrier to_dst = barrier(frame.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                                 0, VK_ACCESS_TRANSFER_WRITE_BIT);
-    black.CmdPipelineBarrier(black.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
-                             0, nullptr, 1, &to_dst);
-    const VkClearColorValue color = {{0.0f, 0.0f, 0.0f, 1.0f}};
-    const VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    black.CmdClearColorImage(black.cmd, frame.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &range);
+    screen.CmdPipelineBarrier(screen.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
+                              0, nullptr, 1, &to_dst);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {frame.width, frame.height, 1};
+    screen.CmdCopyBufferToImage(screen.cmd, screen.staging, frame.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     const VkImageMemoryBarrier to_src =
         barrier(frame.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-    black.CmdPipelineBarrier(black.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                             nullptr, 1, &to_src);
-    if (black.EndCommandBuffer(black.cmd) != VK_SUCCESS) return PHAL_ERR_NO_MEMORY;
-    return host->video_end_frame(&black.cmd, 1);
+    screen.CmdPipelineBarrier(screen.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                              nullptr, 1, &to_src);
+    if (screen.EndCommandBuffer(screen.cmd) != VK_SUCCESS) return PHAL_ERR_NO_MEMORY;
+    return host->video_end_frame(&screen.cmd, 1);
 }
 
 // Reads the user's BIOS into the bus. Logs why it can't.
@@ -169,8 +232,8 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
     const phal_vulkan* pv = host->video_vulkan();
     if (!pv) return PHAL_ERR_STATE;
-    r = black_create(*pv);
-    if (r == PHAL_OK) r = host->video_configure(kWidth, kHeight);
+    r = screen_create(*pv);
+    if (r == PHAL_OK) r = screen_configure(ps1->gpu().display_width(), ps1->gpu().display_height());
     return r;  // shutdown frees what was made
 }
 
@@ -190,10 +253,11 @@ void run_due_cycles() {
 
 int p_run_frame() {
     run_due_cycles();
+    int r = screen_configure(ps1->gpu().display_width(), ps1->gpu().display_height());
     phal_frame frame{};
     frame.size = sizeof frame;
-    int r = host->video_begin_frame(&frame);
-    if (r == PHAL_OK) r = black_frame(frame);
+    if (r == PHAL_OK) r = host->video_begin_frame(&frame);
+    if (r == PHAL_OK) r = screen_frame(frame);
     return r == PHAL_OK ? RT_FRAME_CONTINUE : r;
 }
 
@@ -201,7 +265,7 @@ int p_save_state(void*, size_t*) { return PHAL_ERR_UNSUPPORTED; }
 int p_load_state(const void*, size_t) { return PHAL_ERR_UNSUPPORTED; }
 
 void p_shutdown() {
-    black_destroy();  // every end_frame waited for the GPU
+    screen_destroy();  // every end_frame waited for the GPU
     if (ps1) {
         auto& cpu = ps1->cpu();
         phal_logf(host, PHAL_LOG_INFO,
