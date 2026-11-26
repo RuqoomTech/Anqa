@@ -1,5 +1,7 @@
 #include "cpu/interp.h"
 
+#include "gte/gte.h"
+
 #include <climits>
 #include <cstdio>
 
@@ -7,7 +9,7 @@ namespace anqa::ps1 {
 namespace {
 
 // note_once() bits.
-constexpr uint32_t kNoteSameReg = 1, kNoteGte = 2, kNoteNoCop = 4, kNoteMtc0Reg = 8, kNoteMfc0Reg = 16;
+constexpr uint32_t kNoteSameReg = 1, kNoteNoCop = 4, kNoteMtc0Reg = 8, kNoteMfc0Reg = 16;
 
 constexpr uint32_t kCauseCe = 3u << 28;  // the coprocessor number of a CpU exception
 constexpr uint32_t kCauseCode = 0x1Fu << 2;
@@ -54,15 +56,21 @@ void Interpreter::step() {
     const uint32_t pc = s_.pc;
     const uint32_t sr = s_.cop0[kSr];
     uint32_t word = 0;
+    const bool bad_address = (pc & 3) || ((sr & kSrKuc) && pc >= kKernelSpace);
+    // psx-spx: the scratchpad holds data only, so fetching from it is a bus error.
+    const bool in_scratchpad = (pc & 0x1FFFFFFF) - kScratchpad < kScratchpadBytes;
     if ((sr & kSrIec) && (sr & s_.cop0[kCause] & 0xFF00)) {
-        // shortcut: psx-spx says a GTE command at pc still runs when the interrupt is taken
-        // there (handlers skip it); GTE commands do nothing yet. Do this with the GTE (#89).
+        // psx-spx: a GTE command at pc still runs when the interrupt is taken there, and EPC
+        // points at it (handlers skip it). Only where a fetch would succeed.
+        if (!bad_address && !in_scratchpad && usable(2) && bus_.read32(pc, &word)) {
+            const Insn in = decode(word);
+            if (in.op == Op::Gte) gte_command(s_.gte, in);
+        }
         exception(Exc::Int, pc);
-    } else if ((pc & 3) || ((sr & kSrKuc) && pc >= kKernelSpace)) {
+    } else if (bad_address) {
         s_.cop0[kBadVaddr] = pc;
         exception(Exc::AdEL, pc);
-    } else if ((pc & 0x1FFFFFFF) - kScratchpad < kScratchpadBytes || !bus_.read32(pc, &word)) {
-        // psx-spx: the scratchpad holds data only, so fetching from it is a bus error.
+    } else if (in_scratchpad || !bus_.read32(pc, &word)) {
         // shortcut: no instruction cache; every fetch is a bus read.
         exception(Exc::Ibe, pc);
     } else {
@@ -324,17 +332,16 @@ void Interpreter::execute(const Insn& in, uint32_t pc) {
         case Op::Rfe:  // pop the mode stack; the oldest mode stays
             if (coprocessor(0, pc)) s_.cop0[kSr] = (s_.cop0[kSr] & ~0xFu) | (s_.cop0[kSr] >> 2 & 0xFu);
             break;
-        // shortcut: the GTE's registers are plain storage and its commands do nothing; the GTE
-        // itself, with its registers' special behaviour, comes in #89.
-        case Op::Mfc2: if (coprocessor(2, pc)) load(t, s_.gte[rd]); break;
-        case Op::Cfc2: if (coprocessor(2, pc)) load(t, s_.gte[32 + rd]); break;
-        case Op::Mtc2: if (coprocessor(2, pc)) s_.gte[rd] = rt; break;
-        case Op::Ctc2: if (coprocessor(2, pc)) s_.gte[32 + rd] = rt; break;
+        case Op::Mfc2: if (coprocessor(2, pc)) load(t, gte_read(s_.gte, rd)); break;
+        case Op::Cfc2: if (coprocessor(2, pc)) load(t, gte_read(s_.gte, 32 + rd)); break;
+        case Op::Mtc2: if (coprocessor(2, pc)) gte_write(s_.gte, rd, rt); break;
+        case Op::Ctc2: if (coprocessor(2, pc)) gte_write(s_.gte, 32 + rd, rt); break;
         case Op::Bc2f: if (coprocessor(2, pc)) branch(true, in.branch_target(pc)); break;
         case Op::Bc2t: if (coprocessor(2, pc)) branch(false, in.branch_target(pc)); break;
-        case Op::Gte: if (coprocessor(2, pc)) note_once(kNoteGte, "GTE command ignored until the GTE lands (#89)", pc); break;
-        case Op::Lwc2: if (coprocessor(2, pc) && read(addr, 4, &v, pc)) s_.gte[t] = v; break;
-        case Op::Swc2: if (coprocessor(2, pc)) write(addr, 4, s_.gte[t], pc); break;
+        // shortcut: commands finish at once; the CPU never waits for one (psx-spx gives their cycles).
+        case Op::Gte: if (coprocessor(2, pc)) gte_command(s_.gte, in); break;
+        case Op::Lwc2: if (coprocessor(2, pc) && read(addr, 4, &v, pc)) gte_write(s_.gte, t, v); break;
+        case Op::Swc2: if (coprocessor(2, pc)) write(addr, 4, gte_read(s_.gte, t), pc); break;
         // Coprocessors the PS1 doesn't have: unusable unless SR enables them.
         // shortcut: psx-spx doesn't say what an enabled one does; it raises RI and is logged.
         case Op::Cop1: case Op::Lwc1: case Op::Swc1:

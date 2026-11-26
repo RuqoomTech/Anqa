@@ -37,9 +37,16 @@ target_link_libraries(ps1_bus_test PRIVATE anqa_ps1_mem)
 target_compile_options(ps1_bus_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_bus_test COMMAND ps1_bus_test)
 
+# The GTE (#89), coprocessor 2: shared by the interpreter and recompiled code.
+add_library(anqa_ps1_gte STATIC gte/gte.cpp)
+target_link_libraries(anqa_ps1_gte PUBLIC anqa_ps1_cpu)
+target_compile_options(anqa_ps1_gte PRIVATE -Wall -Wextra -Werror)
+set_target_properties(anqa_ps1_gte PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
 # The CPU interpreter (#84) over the bus.
 add_library(anqa_ps1_interp STATIC cpu/interp.cpp)
-target_link_libraries(anqa_ps1_interp PUBLIC anqa_ps1_cpu anqa_ps1_mem)
+target_link_libraries(anqa_ps1_interp PUBLIC anqa_ps1_cpu anqa_ps1_mem anqa_ps1_gte)
 target_compile_options(anqa_ps1_interp PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_ps1_interp PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
@@ -50,6 +57,13 @@ target_include_directories(ps1_cpu_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests) 
 target_link_libraries(ps1_cpu_test PRIVATE anqa_ps1_interp)
 target_compile_options(ps1_cpu_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_cpu_test COMMAND ps1_cpu_test)
+
+# Every GTE command and register quirk, with values worked out from psx-spx.
+add_executable(ps1_gte_test tests/gte_test.cpp)
+target_include_directories(ps1_gte_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_link_libraries(ps1_gte_test PRIVATE anqa_ps1_interp)
+target_compile_options(ps1_gte_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME ps1_gte_test COMMAND ps1_gte_test)
 
 # The devices and the system that runs them with the CPU (#85).
 add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp hw/cdrom.cpp gpu/gpu.cpp gpu/raster.cpp)
