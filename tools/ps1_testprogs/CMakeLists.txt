@@ -63,10 +63,13 @@ anqa_ps1_program(cpu_muldiv SOURCES ${_dir}/programs/cpu_muldiv.S)
 anqa_ps1_program(cpu_branch SOURCES ${_dir}/programs/cpu_branch.S)
 anqa_ps1_program(cpu_memory SOURCES ${_dir}/programs/cpu_memory.S)
 anqa_ps1_program(cpu_exceptions SOURCES ${_dir}/programs/cpu_exceptions.S)
+anqa_ps1_program(hw_timers SOURCES ${_dir}/programs/hw_timers.S)
+anqa_ps1_program(hw_irq SOURCES ${_dir}/programs/hw_irq.S)
+anqa_ps1_program(hw_dma SOURCES ${_dir}/programs/hw_dma.S)
 
 add_test(NAME ps1_exe_header COMMAND ${Python3_EXECUTABLE} ${_dir}/check_exe.py ${ANQA_PS1_EXES})
-# Every program run in the interpreter, its results checked (#84).
-add_test(NAME ps1_cpu_programs COMMAND ps1_cpu_test ${ANQA_PS1_RUNS})
+# Every program run on the whole system, its results checked (#84, #85).
+add_test(NAME ps1_programs COMMAND ps1_system_test ${ANQA_PS1_RUNS})
 add_test(NAME ps1_testprogs_tests
   COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${_dir} -p "test_*.py")
 

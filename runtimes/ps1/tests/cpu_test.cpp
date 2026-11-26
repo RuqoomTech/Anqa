@@ -1,21 +1,13 @@
-// The PS1 CPU interpreter (#84).
-//
-//   ps1_cpu_test                          delay slots, exceptions and COP0, one case each, from
-//                                         raw instruction words: these are the cases lint.py
-//                                         keeps out of the test programs
-//   ps1_cpu_test <prog.exe> <prog.src>... also runs each test program (tools/ps1_testprogs)
-//                                         and checks the words it leaves at 0x801F0000 against
-//                                         the "expect <slot> <value>" lines of its source
+// The PS1 CPU interpreter (#84): delay slots, exceptions and COP0, one case each, from raw
+// instruction words. These are the cases lint.py keeps out of the test programs, which
+// ps1_system_test runs (#85).
 //
 // Expected values are worked out by hand from psx-spx and the MIPS R3000 documentation.
 #include "check.h"
 #include "cpu/interp.h"
 
 #include <cstdio>
-#include <fstream>
 #include <initializer_list>
-#include <iterator>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -371,67 +363,34 @@ void check_r0() {
     CHECK_EQ(m.s.gpr[0], 0u);
 }
 
-// --- Test programs ---
-
-constexpr uint32_t kResults = 0x801F0000, kSlots = 64;  // __results in ps1.ld
-constexpr uint32_t kHalt = 0x1000FFFF;                  // crt0's last loop: b . (beq $0, $0, -1)
-constexpr uint64_t kMaxSteps = 1000000;
-
-uint32_t le32(const std::vector<uint8_t>& b, size_t at) {
-    return b[at] | b[at + 1] << 8 | b[at + 2] << 16 | static_cast<uint32_t>(b[at + 3]) << 24;
+// The interrupt controller's line (#85), Cause bit 10: taken once SR enables it (IEc and IM
+// bit 10), and it follows the line rather than latching; mtc0 can't clear it.
+void check_hardware_interrupt() {
+    Machine m({mtc0(0, kCause), nop, nop}, kSrIec | 1u << 10);
+    m.cpu.set_interrupt(true);
+    m.s.cop0[kSr] &= ~kSrIec;  // held off for the mtc0
+    m.cpu.run(1);
+    CHECK_EQ(m.s.cop0[kCause] & kCauseHardware, kCauseHardware);
+    m.s.cop0[kSr] |= kSrIec;
+    m.cpu.run(1);
+    CHECK_EQ(m.code(), code(Exc::Int));
+    CHECK_EQ(m.s.cop0[kEpc], kCode + 4);
+    m.cpu.set_interrupt(false);
+    CHECK_EQ(m.s.cop0[kCause] & kCauseHardware, 0u);
 }
 
-void run_program(const char* exe_path, const char* src_path) {
-    std::ifstream exe_file(exe_path, std::ios::binary), src(src_path);
-    CHECK(exe_file && src);
-    if (!exe_file || !src) return;
-    const std::vector<uint8_t> exe{std::istreambuf_iterator<char>(exe_file), {}};
-    CHECK(exe.size() > 0x800);
-    if (exe.size() <= 0x800) return;
-    const uint32_t pc = le32(exe, 0x10), load = le32(exe, 0x18);
-
-    Machine m({}, 0, pc);
-    for (size_t i = 0x800; i < exe.size(); ++i) CHECK(m.bus.write8(load + static_cast<uint32_t>(i - 0x800), exe[i]));
-    uint64_t steps = 0;
-    for (uint32_t w = 0; steps < kMaxSteps; ++steps) {
-        if (m.bus.read32(m.s.pc, &w) && w == kHalt) break;
-        m.cpu.step();
-    }
-    if (steps == kMaxSteps) std::fprintf(stderr, "%s: didn't reach crt0's end in %llu steps (pc 0x%08x)\n", exe_path,
-                                         static_cast<unsigned long long>(kMaxSteps), m.s.pc);
-    CHECK(steps < kMaxSteps);
-
-    std::map<uint32_t, uint32_t> want;  // slot -> value
-    for (std::string line; std::getline(src, line);) {
-        size_t at = line.find("# expect ");
-        if (at == std::string::npos) at = line.find("// expect ");
-        if (at == std::string::npos) continue;
-        unsigned slot = 0, value = 0;
-        const bool parsed = std::sscanf(line.c_str() + line.find("expect ", at), "expect %u %x", &slot, &value) == 2;
-        CHECK(parsed && slot < kSlots && !want.count(slot));
-        if (parsed && slot < kSlots) want[slot] = value;
-    }
-    CHECK(!want.empty());
-    for (uint32_t slot = 0; slot < kSlots; ++slot) {
-        const uint32_t got = m.word(kResults + 4 * slot);
-        const auto it = want.find(slot);
-        const uint32_t expected = it == want.end() ? 0 : it->second;  // unlisted slots stay 0
-        if (got != expected) std::fprintf(stderr, "%s: slot %u is 0x%08x, want 0x%08x\n", src_path, slot, got, expected);
-        CHECK_EQ(got, expected);
-    }
-    for (const std::string& l : lines) {  // bus notes are expected (bus errors are tested); CPU notes aren't
-        if (l.rfind("cpu:", 0) == 0) std::fprintf(stderr, "%s: %s\n", exe_path, l.c_str());
-        CHECK(l.rfind("cpu:", 0) != 0);
-    }
+// run() returns how many ran; ps1_system_test's programs check stop() in the middle of one.
+void check_stop() {
+    Machine m({nop, nop, nop, nop});
+    CHECK_EQ(m.cpu.run(4), 4u);
+    Machine n({nop, nop, nop, nop});
+    n.cpu.stop();  // a stop before run() is forgotten
+    CHECK_EQ(n.cpu.run(2), 2u);
 }
 
 }  // namespace
 
-int main(int argc, char** argv) {
-    if (argc % 2 != 1) {
-        std::fprintf(stderr, "usage: ps1_cpu_test [<program.exe> <program source>]...\n");
-        return 2;
-    }
+int main() {
     check_reset();
     check_load_delay();
     check_load_delay_same_register();
@@ -452,7 +411,8 @@ int main(int argc, char** argv) {
     check_isolated_cache();
     check_missing_cop0_registers();
     check_software_interrupt();
+    check_hardware_interrupt();
+    check_stop();
     check_r0();
-    for (int i = 1; i + 1 < argc; i += 2) run_program(argv[i], argv[i + 1]);
     return check_result();
 }
