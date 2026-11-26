@@ -312,12 +312,15 @@ void check_user_mode() {
     o.cpu.run(1);
     CHECK_EQ(o.code(), code(Exc::AdEL));
     CHECK_EQ(o.s.cop0[kBadVaddr], kCode);
-    for (uint32_t store : {swl(1, 1, 2), swr(1, 2, 2)}) {  // partial stores fault as stores
-        Machine p({store}, kSrKuc, 0x00001000);
+    // Partial loads and stores: the fault of a load or a store, BadVaddr the address as given.
+    struct Partial { uint32_t insn; Exc exc; uint32_t offset; };
+    for (const Partial& c : {Partial{swl(1, 1, 2), Exc::AdES, 1}, Partial{swr(1, 2, 2), Exc::AdES, 2},
+                             Partial{lwl(1, 3, 2), Exc::AdEL, 3}, Partial{lwr(1, 1, 2), Exc::AdEL, 1}}) {
+        Machine p({c.insn}, kSrKuc, 0x00001000);
         p.s.gpr[2] = kData;
         p.cpu.run(1);
-        CHECK_EQ(p.code(), code(Exc::AdES));
-        CHECK_EQ(p.s.cop0[kBadVaddr], kData + (store == swl(1, 1, 2) ? 1 : 2));
+        CHECK_EQ(p.code(), code(c.exc));
+        CHECK_EQ(p.s.cop0[kBadVaddr], kData + c.offset);
     }
 }
 

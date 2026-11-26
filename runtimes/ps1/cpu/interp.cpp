@@ -284,11 +284,14 @@ void Interpreter::execute(const Insn& in, uint32_t pc) {
         case Op::Lbu: if (read(addr, 1, &v, pc)) load(t, v); break;
         case Op::Lhu: if (read(addr, 2, &v, pc)) load(t, v); break;
         // Little-endian unaligned pairs: lwl fills the register's high bytes, lwr its low bytes.
+        // BadVaddr is the address as given, so check it before aligning (as swl and swr do).
         case Op::Lwl:
-            if (read(addr & ~3u, 4, &v, pc)) load(t, (reg_for_merge(t) & (0x00FFFFFFu >> shift)) | v << (24 - shift));
+            if (data_address(addr, 1, false, pc) && read(addr & ~3u, 4, &v, pc))
+                load(t, (reg_for_merge(t) & (0x00FFFFFFu >> shift)) | v << (24 - shift));
             break;
         case Op::Lwr:
-            if (read(addr & ~3u, 4, &v, pc)) load(t, (reg_for_merge(t) & ~(0xFFFFFFFFu >> shift)) | v >> shift);
+            if (data_address(addr, 1, false, pc) && read(addr & ~3u, 4, &v, pc))
+                load(t, (reg_for_merge(t) & ~(0xFFFFFFFFu >> shift)) | v >> shift);
             break;
         case Op::Sb: write(addr, 1, rt, pc); break;
         case Op::Sh: write(addr, 2, rt, pc); break;
