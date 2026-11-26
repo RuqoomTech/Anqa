@@ -93,8 +93,12 @@ void Timers::advance(uint32_t n, uint64_t ticks) {
         t.count = d == to_wrap ? 0 : t.count + static_cast<uint32_t>(d);
         if (t.count == t.target) reached(n, kReachedTarget, t.mode & kIrqAtTarget);
         if (t.count == 0xFFFF) reached(n, kReachedFfff, t.mode & kIrqAtFfff);
-        // Once no IRQ can come, whole laps only set flags that are already set.
-        if (t.count == 0 && !irq_possible(t)) ticks %= (reset ? t.target : 0xFFFFu) + uint64_t{1};
+        // Once no IRQ can come, whole laps from 0 only set flags: set them and skip the laps.
+        if (t.count == 0 && !irq_possible(t)) {
+            const uint64_t lap = (reset ? t.target : 0xFFFFu) + uint64_t{1};
+            if (ticks >= lap) t.mode |= kReachedTarget | (reset && t.target < 0xFFFF ? 0 : kReachedFfff);
+            ticks %= lap;
+        }
     }
 }
 

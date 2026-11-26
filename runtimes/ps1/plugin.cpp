@@ -33,6 +33,7 @@ double last_ns;  // the host clock at the last host frame
 double due;      // PS1 cycles owed, the fraction carried over
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
+void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
 
 // One command buffer that clears the frame to black and leaves it as phal.h asks.
 struct Black {
@@ -161,11 +162,11 @@ int p_init(const phal_api* api) {
 int p_load(const rt_manifest* manifest, const char* module_path) {
     (void)manifest;
     (void)module_path;  // shortcut: no game module until game packs (#92); the interpreter runs everything
-    ps1 = std::make_unique<System>(log_bus, nullptr);  // the CPU at the BIOS's first instruction
+    ps1 = std::make_unique<System>(log_bus, nullptr, log_info);  // the CPU at the BIOS's first instruction
     int r = load_bios();
     if (r != PHAL_OK) return r;
     started = false;
-    due = kFrameCycles;  // the first host frame runs a PS1 frame's worth
+    due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
     const phal_vulkan* pv = host->video_vulkan();
     if (!pv) return PHAL_ERR_STATE;
     r = black_create(*pv);

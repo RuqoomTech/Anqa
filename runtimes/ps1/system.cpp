@@ -6,8 +6,8 @@
 
 namespace anqa::ps1 {
 
-System::System(LogFn log, void* user)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(log, user), dma_(bus_, irq_, log, user) {
+System::System(LogFn log, void* user, LogFn info)
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(info ? info : log, user), dma_(bus_, irq_, log, user) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
     video(false);

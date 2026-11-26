@@ -22,8 +22,10 @@ class System final : private IoDevices {
 public:
     using LogFn = Bus::LogFn;
 
-    // At reset: the CPU at the BIOS's first instruction, cycle 0, the top of a frame.
-    explicit System(LogFn log = nullptr, void* user = nullptr);
+    // At reset: the CPU at the BIOS's first instruction, cycle 0, the top of a frame. `info`
+    // gets progress lines (the GPU's first command), `log` everything else and, without
+    // `info`, those too.
+    explicit System(LogFn log = nullptr, void* user = nullptr, LogFn info = nullptr);
     System(const System&) = delete;
     System& operator=(const System&) = delete;
 

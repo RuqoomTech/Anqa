@@ -43,13 +43,13 @@ function(check dir want)
 endfunction()
 
 # The stand-in's words (41414141h) are all reserved instructions: each one an exception to the
-# BIOS ROM's vector, where there are more of them. The first host frame runs a PS1 frame's
-# cycles and the second those due by the host clock (2 frames' worth at most), so 1 to 3
-# VBlanks; ps1_system_test checks exact counts.
+# BIOS ROM's vector, where there are more of them. The first host frame runs half a PS1
+# frame's cycles and the second those due by the host clock (2 frames' worth at most), so 0
+# to 2 VBlanks; ps1_system_test checks exact counts.
 check(good 0 "ps1: BIOS loaded from ps1-bios.bin"
-  "ps1: [1-3] frames, interpreter ran ([0-9]+) instructions and ([0-9]+) exceptions, ending at pc 0xbfc00180, GPU got 0 GP0 words and 0 GP1 commands")
-if(DEFINED match1 AND (NOT match1 STREQUAL match2 OR match1 LESS 500000))  # unset when skipped
-  message(FATAL_ERROR "good: want as many exceptions as instructions, a frame's worth at least: ${match1}, ${match2}")
+  "ps1: [0-2] frames, interpreter ran ([0-9]+) instructions and ([0-9]+) exceptions, ending at pc 0xbfc00180, GPU got 0 GP0 words and 0 GP1 commands")
+if(DEFINED match1 AND (NOT match1 STREQUAL match2 OR match1 LESS 283101))  # unset when skipped
+  message(FATAL_ERROR "good: want as many exceptions as instructions, half a frame's worth at least: ${match1}, ${match2}")
 endif()
 check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
 check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")

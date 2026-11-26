@@ -98,7 +98,7 @@ void Dma::transfer(uint32_t ch) {
     } else if (!device) {
         note_once(ch, "no device on this channel yet; the transfer moved nothing");
     } else if (sync == 2) {
-        if (r.chcr & kToDevice) linked_list(device, r.madr);
+        if (r.chcr & kToDevice) linked_list(ch, device, r.madr);
         else note_once(ch, "a linked list from the device; ignored");
     } else if (sync == 3) {
         note_once(ch, "sync mode 3 is reserved; ignored");
@@ -119,6 +119,8 @@ void Dma::transfer(uint32_t ch) {
     // shortcut: a transfer finishes at once and the CPU doesn't wait for it; MADR and BCR keep
     // their values.
     r.chcr &= ~(kStart | kTrigger);
+    // psx-spx: a flag is set only if both bit 16+n and bit 23 are on; bit 31 then counts it
+    // whatever bits 16-22 say later.
     if ((dicr_ >> (16 + ch) & 1) && (dicr_ & kDicrMasterEnable)) dicr_ |= 1u << (24 + ch);
     update_master();
 }
@@ -132,14 +134,14 @@ void Dma::ordering_table(Regs& r) {
 }
 
 // Nodes of a header (bits 24-31 the words that follow, 0-23 the next node) and its words.
-void Dma::linked_list(DmaDevice* device, uint32_t addr) {
+void Dma::linked_list(uint32_t ch, DmaDevice* device, uint32_t addr) {
     for (uint64_t nodes = 0; nodes < kMaxWords; ++nodes) {
         const uint32_t header = ram(addr);
         for (uint32_t i = 1; i <= header >> 24; ++i) device->dma_write(ram(addr + 4 * i));
         if (header & 0x800000) return;  // the end code FFFFFFh, or any address with bit 23 set
         addr = header & 0xFFFFFF;
     }
-    note_once(Gpu, "a linked list with more nodes than RAM has words; stopped");
+    note_once(ch, "a linked list with more nodes than RAM has words; stopped");
 }
 
 void Dma::update_master() {

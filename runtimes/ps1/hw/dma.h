@@ -40,7 +40,7 @@ private:
     void start(uint32_t ch);  // if enabled and triggered
     void transfer(uint32_t ch);
     void ordering_table(Regs& r);
-    void linked_list(DmaDevice* device, uint32_t addr);
+    void linked_list(uint32_t ch, DmaDevice* device, uint32_t addr);
     uint32_t ram(uint32_t addr);
     void set_ram(uint32_t addr, uint32_t v);
     void update_master();

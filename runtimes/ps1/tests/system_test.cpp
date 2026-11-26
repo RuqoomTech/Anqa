@@ -26,6 +26,8 @@ namespace {
 
 std::vector<std::string> lines;
 void capture(void*, const char* message) { lines.emplace_back(message); }
+std::vector<std::string> infos;
+void capture_info(void*, const char* message) { infos.emplace_back(message); }
 
 // I/O ports.
 constexpr uint32_t kIStat = 0x1F801070, kIMask = 0x1F801074;
@@ -113,6 +115,16 @@ void check_timer_target_and_ffff() {
     p.sys.run(0x20);
     CHECK_EQ(p.r32(kTimer2), 0x10u);
     CHECK_EQ(p.r32(kTimer2 + 4) & 0x1800, 0x1800u);  // FFFFh, then the target 9 after the wrap
+
+    // Whole laps in one sync still set the target flag: from FFF0h to FFFFh and 0 (16 ticks),
+    // 20 laps of 0..10, then 0..5. 241 cycles is before the first blanking edge, so one slice.
+    Ps1 q;
+    q.w32(kTimer2 + 8, 10);
+    q.w32(kTimer2 + 4, 0x008);
+    q.w32(kTimer2, 0xFFF0);
+    q.sys.run(16 + 20 * 11 + 5);
+    CHECK_EQ(q.r32(kTimer2), 5u);
+    CHECK_EQ(q.r32(kTimer2 + 4) & 0x1800, 0x1800u);
 }
 
 void check_timer_irqs() {
@@ -285,6 +297,14 @@ void check_gpu_status() {
     p.w32(kGp0, 0x12345678);
     CHECK_EQ(p.sys.gpu().gp0_words(), 1u);
     CHECK_EQ(lines.empty() ? "" : lines[0], std::string("gpu: first command GP1(04h), word 0x04000001, in frame 0"));
+
+    // With an info logger the first command goes there, not to the log.
+    lines.clear();
+    infos.clear();
+    System q(capture, nullptr, capture_info);
+    CHECK(q.bus().write32(kGp1, 0x04000001));
+    CHECK(lines.empty());
+    CHECK_EQ(infos.size(), 1u);
 }
 
 // --- Test programs ---
