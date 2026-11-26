@@ -53,6 +53,7 @@ private:
     std::array<Timer, 3> t_{};
     bool hblank_ = false, vblank_ = false;
     uint64_t dot_divider_ = 10;  // 256 dots a line, the GPU's width after reset
+    uint64_t dot_start_ = 0;     // the video cycle dots count from: the last width change's dot
 };
 
 }  // namespace anqa::ps1

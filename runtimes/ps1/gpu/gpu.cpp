@@ -217,10 +217,11 @@ void Gpu::gp1(uint32_t word) {
             hrange_ = 0x200 | (0x200 + 2560) << 12;
             vrange_ = 0x10 | (0x10 + 240) << 10;
             [[fallthrough]];
-        case 0x01:  // the command FIFO
+        case 0x01:  // the command FIFO, and any transfer in either direction
             mode_ = Mode::Command;
             cmd_.clear();
             tleft_ = 0;
+            rleft_ = 0;
             break;
         case 0x02: status_ &= ~kIrq; break;
         case 0x03: status_ = (status_ & ~kDisplayOff) | (word & 1) << 23; break;

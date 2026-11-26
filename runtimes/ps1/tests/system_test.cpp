@@ -175,10 +175,10 @@ void check_timer_clocks() {
     {
         Ps1 p;
         p.w32(kTimer0 + 4, 0x100);
-        p.sys.run(28224);  // video cycle 44744: 4474 dots of 10
-        p.w32(kGp1, 0x08000001);  // 320 wide: dots of 8 from here
-        p.sys.run(28224);  // to video cycle 89488: dots 5593 to 11186 of 8
-        CHECK_EQ(p.r32(kTimer0), 4474u + 5593u);
+        p.sys.run(28239);  // video cycle 44768: 4476 dots of 10, and 8 cycles into the next
+        p.w32(kGp1, 0x08000001);  // 320 wide: that dot ends at 8, so dots count from 44760
+        p.sys.run(28209);  // to video cycle 89488: (89488 - 44760) / 8 = 5591 dots of 8
+        CHECK_EQ(p.r32(kTimer0), 4476u + 5591u);
     }
     {
         Ps1 p;

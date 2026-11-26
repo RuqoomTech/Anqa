@@ -67,6 +67,12 @@ void check_transfers() {
     CHECK_EQ(g.gpuread(), 0x00040003u);
     CHECK_EQ(g.gpuread(), 0x00060005u);
     CHECK_EQ(g.stat() >> 27 & 1, 0u);
+    // GP1(01h) cancels a read part way: bit 27 clears and GPUREAD gives its last word again.
+    g.gp0({0xC0000000, 1020 | 510u << 16, 3 | 2u << 16});
+    CHECK_EQ(g.gpuread(), 0x00020001u);
+    g.gp1(0x01000000);
+    CHECK_EQ(g.stat() >> 27 & 1, 0u);
+    CHECK_EQ(g.gpuread(), 0x00020001u);
     // 2x2 at (1023, 511) wraps on both axes, with no carry between them.
     g.upload(1023, 511, 2, 2, {7, 8, 9, 10});
     CHECK_EQ(g.px(1023, 511), 7u);
