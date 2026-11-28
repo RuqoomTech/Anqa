@@ -2,8 +2,9 @@
 // libSDL3.so and then libanqa_host.so, and runs SDL_main on its own thread. It runs a runtime
 // packaged next to this library (libanqa_runtime_test.so, or libanqa_runtime_ps1.so when
 // MainActivity is started with `--es runtime ps1`, with a game pack's module from
-// `--es game <id>`, #92) with the same runner as the Linux anqa_run: the host's Vulkan window, audio and input, until Android ends the app. Logs go
-// to logcat, tag "anqa", including the validation layer's errors in debug builds.
+// `--es game <id>`, #92) with the same runner as the Linux anqa_run: the host's Vulkan
+// window, audio and input, until Android ends the app. Logs go to logcat, tag "anqa",
+// including the validation layer's errors in debug builds.
 #include "anqa_host.h"
 #include "run.h"
 

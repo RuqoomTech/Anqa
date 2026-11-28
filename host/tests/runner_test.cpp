@@ -136,7 +136,8 @@ void check_main() {
 void check_pack_id() {
     CHECK(anqa_run::pack_id_ok("ridge-racer-ntsc-u"));
     CHECK(anqa_run::pack_id_ok("a1"));
-    for (const char* bad : {"", "-a", "a-", "a--b", "A", "a_b", "a.b", "../a", "a/b", "a b"}) CHECK(!anqa_run::pack_id_ok(bad));
+    for (const char* bad : {"", "-a", "a-", "a--b", "A", "a_b", "a.b", "../a", "a/b", "a b"})
+        CHECK(!anqa_run::pack_id_ok(bad));
     CHECK(!anqa_run::pack_id_ok(std::string(65, 'a')));
 }
 

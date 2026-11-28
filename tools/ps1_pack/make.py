@@ -40,6 +40,10 @@ def check_dump(manifest, directory):
     """Problem lines for the dump files in directory that differ from the manifest's [[dump]]."""
     problems = []
     for d in manifest.get("dump", []):
+        keys = (("file", str), ("size", int), ("sha1", str))
+        if not isinstance(d, dict) or not all(isinstance(d.get(k), t) for k, t in keys):
+            problems.append(f"[[dump]] {d!r} needs file, size and sha1")
+            continue
         path = Path(directory) / d["file"]
         if not path.is_file():
             problems.append(f"{d['file']}: missing")

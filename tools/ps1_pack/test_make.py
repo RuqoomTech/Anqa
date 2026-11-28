@@ -56,6 +56,10 @@ class CheckDump(unittest.TestCase):
         (self.dir / "t.bin").write_bytes(b"\x01" * 2352)
         self.assertEqual(make.check_dump(self.manifest, self.dir), ["t.bin: SHA-1 differs from the manifest's"])
 
+    def test_malformed_entry(self):
+        self.assertEqual(make.check_dump({"dump": [{"file": "g.cue"}]}, self.dir),
+                         ["[[dump]] {'file': 'g.cue'} needs file, size and sha1"])
+
     def test_no_dump_listed(self):
         self.assertEqual(make.check_dump({}, self.dir), ["the manifest lists no [[dump]] files"])
 
