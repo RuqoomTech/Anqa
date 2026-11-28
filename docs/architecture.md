@@ -9,7 +9,7 @@ the launcher.
 | 1. Launcher | Kotlin, Jetpack Compose | Library, dump import and hash check, catalog, settings, updates, later ads and billing | Ours |
 | 2. Host layer | C++20, Android NDK | Vulkan device, audio, input, files, threads and fibers, saves, timing. C API `phal_*` | Ours, on SDL3 (zlib) |
 | 3. Console runtimes | C/C++ | Kernel or BIOS replacement, GPU to Vulkan, sound chip, disc and I/O. One `.so` per console | Ours (ADR 0010). PS1 first: interpreter, hardware, user's BIOS (ADR 0011) |
-| 4. Game packs | Generated C/C++ | Recompiled game code, patches, manifest, controls. One pack per game | Built by our private CI; assets always from the user's dump |
+| 4. Game packs | Generated C/C++ | Recompiled game code, patches, manifest, controls. One pack per game | Built by our CI; assets always from the user's dump |
 | 5. Recompilers | C++ | Decode, analyse, emit C; clang builds for arm64 | Ours for every console (ADR 0010). PS1 first |
 
 ## Runtime plugin interface (stable C ABI)
@@ -71,5 +71,5 @@ anqa/
   testers/         tester agreement, dumping guide, bug template
   tools/           license_audit/, golden/, hash_dump.py
   .github/workflows/
-games-private/     separate private repo: configs, seeds, generated code
+games-private/     optional separate repo: configs, seeds, generated code (ADR 0018)
 ```

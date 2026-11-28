@@ -4,7 +4,8 @@
 - Date: 2026-11-18
 
 ## Context
-Anqa is closed source and will be monetized with ads and paid ad removal. GPL and LGPL
+Anqa was closed source when this was decided (public since 2026-11-28, ADR 0018; this
+policy stands) and will be monetized with ads and paid ad removal. GPL and LGPL
 code would force us to publish source; noncommercial licenses forbid our model.
 
 ## Decision

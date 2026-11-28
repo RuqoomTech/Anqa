@@ -8,7 +8,7 @@ As of 25 Nov 2026 (PS1 first, ADR 0010). Live copy: Claude doc "Anqa (عنقاء
 | --- | --- |
 | Name | Anqa (عنقاء), the Arabic phoenix. Tagline: "The phoenix for your games" |
 | Icon | Concept A, the rising wing: three flame feathers on a gold base, navy background (`branding/`) |
-| Business model | Free, closed source, ads outside gameplay, paid ad removal (with the store release) |
+| Business model | Free, public source (ADR 0018), ads outside gameplay, paid ad removal (with the store release) |
 | Consoles | PS1 first. Later PS2, PS3, Xbox 360 and original Xbox, in an order decided after PS1 ships. Windows games are a long-term idea |
 | Test device | Galaxy S26 Ultra (Snapdragon 8 Elite Gen 5, Adreno 840). Add a mid-range phone before release |
 | Repo | Private GitHub monorepo. Main project, worked on near full time |
@@ -24,7 +24,7 @@ As of 25 Nov 2026 (PS1 first, ADR 0010). Live copy: Claude doc "Anqa (عنقاء
 
 ## Licenses: what we can use
 
-Ads plus paid ad removal is commercial use, and closed source rules out GPL in the shipped app.
+Ads plus paid ad removal is commercial use, and the license policy keeps GPL out of the shipped app (ADR 0001).
 
 | Console | CPU | Existing tool | License | Decision |
 | --- | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Ads plus paid ad removal is commercial use, and closed source rules out GPL in t
 
 Rules: clean room (no copying from GPL, LGPL or PolyForm code); an ADR per dependency;
 game code ships, game data never does; no BIOS or firmware shipped; no Sony or Microsoft
-branding. Get legal advice before any public release.
+branding. The repo is public and no step waits for a legal review (ADR 0018).
 
 ## Rough sizes (one person near full time with Claude Code; estimates)
 
@@ -146,7 +146,7 @@ Done when a user can import a dump, see it matched, launch it, save, quit and re
 The app carries the recompiled code for each supported game, so a non-technical user only
 picks their dump and plays.
 
-- [ ] Private CI job that builds one game pack per manifest: arm64 game module, patches, manifest; no disc data
+- [ ] CI job that builds one game pack per manifest: arm64 game module, patches, manifest; no disc data
 - [ ] Game packs bundled in the tester APK; Play Feature Delivery once on the store
 - [ ] One-tap setup: pick dump, verify hash, extract assets into app storage, show Play
 - [ ] Clear message for an unsupported or damaged dump, listing the releases that work
@@ -158,7 +158,7 @@ picks their dump and plays.
 
 Prompt:
 ```
-Build the game pack pipeline: a private CI job that recompiles and builds each game in
+Build the game pack pipeline: a CI job that recompiles and builds each game in
 manifests/ for arm64 and packages module plus manifest plus patches, with no disc data.
 Then the launcher's one-tap flow: pick dump, verify hash, extract assets, launch. Plan first.
 ```
@@ -172,13 +172,12 @@ All of these are our own code (ADR 0010). Each starts with a plan-only issue and
 
 ### First store release
 
-- [ ] Legal review
 - [ ] Ads SDK plus Play Billing for ad removal; ads never during gameplay
 - [ ] Game packs through Play Feature Delivery (Play doesn't allow executable code downloaded from our own server)
 - [ ] Privacy policy, store listing without Sony or Microsoft branding
-- [ ] Fallback, only if legal review requires it: on-device generation (embedded LLVM/clang or a direct ARM64 backend)
+- [ ] Fallback, if ever needed: on-device generation (embedded LLVM/clang or a direct ARM64 backend)
 
-Done when legal review is complete and a fresh store install runs a game from the user's
+Done when a fresh store install runs a game from the user's
 dump in one tap.
 
 ### Xbox 360, our own
@@ -217,7 +216,6 @@ Running PC games directly is a long-term idea, not planned.
 - [ ] Hash your Ridge Racer (USA) dump (`tools/hash_dump.py`) and dump your PS1 BIOS (note the console model)
 - [ ] A mid-range Snapdragon phone for the device matrix
 - [ ] Graphics fallback: Vulkan only, or OpenGL ES for low-end phones on PS1
-- [ ] Public launch titles: no existing free port, lower legal exposure
+- [ ] Public launch titles: no existing free port
 - [ ] Trademark, domain and Play Store checks for "Anqa"
 - [ ] Ads SDK
-- [ ] Legal counsel, before any public release (including Redump's unlicensed datfile, ADR 0012)
