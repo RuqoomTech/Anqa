@@ -11,8 +11,7 @@ Progress: docs/PROGRESS.md.
 ## Project facts
 - Company: RuqoomTech
 - Android package name: com.ruqoomtech.anqa
-- Repo: github.com/RuqoomTech/Anqa (public since 2026-11-28, owner's decision, so CI runs
-  on GitHub's free minutes)
+- Repo: github.com/RuqoomTech/Anqa (private)
 
 ## Session routine
 - Every session starts by reading docs/PROGRESS.md.
