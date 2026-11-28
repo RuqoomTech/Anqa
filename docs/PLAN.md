@@ -8,7 +8,7 @@ As of 25 Nov 2026 (PS1 first, ADR 0010). Live copy: Claude doc "Anqa (عنقاء
 | --- | --- |
 | Name | Anqa (عنقاء), the Arabic phoenix. Tagline: "The phoenix for your games" |
 | Icon | Concept A, the rising wing: three flame feathers on a gold base, navy background (`branding/`) |
-| Business model | Free, closed source, ads outside gameplay, paid ad removal (with the store release) |
+| Business model | Free, public source (ADR 0018), ads outside gameplay, paid ad removal (with the store release) |
 | Consoles | PS1 first. Later PS2, PS3, Xbox 360 and original Xbox, in an order decided after PS1 ships. Windows games are a long-term idea |
 | Test device | Galaxy S26 Ultra (Snapdragon 8 Elite Gen 5, Adreno 840). Add a mid-range phone before release |
 | Repo | Private GitHub monorepo. Main project, worked on near full time |
@@ -24,7 +24,7 @@ As of 25 Nov 2026 (PS1 first, ADR 0010). Live copy: Claude doc "Anqa (عنقاء
 
 ## Licenses: what we can use
 
-Ads plus paid ad removal is commercial use, and closed source rules out GPL in the shipped app.
+Ads plus paid ad removal is commercial use, and the license policy keeps GPL out of the shipped app (ADR 0001).
 
 | Console | CPU | Existing tool | License | Decision |
 | --- | --- | --- | --- | --- |
