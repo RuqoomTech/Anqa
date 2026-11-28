@@ -30,12 +30,14 @@ Interpreter::Interpreter(Bus& bus, LogFn log, void* user) : bus_(bus), log_(log)
 
 void Interpreter::reset() {
     s_ = CpuState{};
+    s_.pc = kResetVector;
+    s_.next_pc = kResetVector + 4;
     // shortcut: psx-spx gives no other reset values; the BIOS sets SR itself before use.
     s_.cop0[kSr] = kSrBev;
     s_.cop0[kPrid] = 0x00000002;  // psx-spx: the PS1's CPU reads 2
     pending_reg_ = pending_value_ = written_ = 0;
     delay_ = false;
-    instructions_ = exceptions_ = 0;
+    exceptions_ = 0;
 }
 
 uint64_t Interpreter::run(uint64_t count) {
@@ -46,7 +48,7 @@ uint64_t Interpreter::run(uint64_t count) {
 }
 
 void Interpreter::step() {
-    ++instructions_;
+    ++s_.cycles;
     pending_reg_ = s_.load_reg;
     pending_value_ = s_.load_value;
     s_.load_reg = 0;

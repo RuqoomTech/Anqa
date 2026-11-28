@@ -8,6 +8,11 @@
 //                                            lines. A gpu_<name> program's display must match
 //                                            $ANQA_GOLDEN_DIR/ps1_gpu_<name>.txt; --dump also
 //                                            writes it to <dir>/<program>.ppm, to look at
+//   ps1_system_test --recompiled <prog.exe> <prog.src | -> <module.so>...
+//                                            runs each program interpreted and with its
+//                                            recompiled module (#91): both must pass and end in
+//                                            the same CPU state, cycle and memory. "-": a
+//                                            random program, with no expected values
 //
 // Expected values are worked out by hand from psx-spx. Cycle counts on the video clock come
 // from its NTSC figures (53.693175 MHz, 3413 cycles a scanline, 263 scanlines) over the CPU's
@@ -19,12 +24,15 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
 #include <vector>
+
+#include <dlfcn.h>
 
 using namespace anqa::ps1;
 
@@ -358,19 +366,34 @@ void check_display(System& sys, const std::string& name) {
     CHECK(have && hash == want);
 }
 
+// How a run ended, to compare an interpreted run with a recompiled one.
+struct Snapshot {
+    CpuState cpu{};
+    uint64_t exceptions = 0, recompiled = 0;
+    std::vector<uint8_t> ram, scratchpad;
+};
+
 // Loads the EXE's body at its load address and runs it from its entry, in kernel mode with
 // exceptions to 80000080h, until crt0's closing loop. It runs in chunks, so the slices are the
-// system's own (an I/O write ending one early included); past the end it only loops.
-void run_program(const char* exe_path, const char* src_path) {
-    std::ifstream exe_file(exe_path, std::ios::binary), src(src_path);
+// system's own (an I/O write ending one early included); past the end it only loops. With `m`,
+// its recompiled code runs wherever it can. Code it lacks (an exception handler only the vector
+// jumps to) is interpreted and logged; only programs named *_smc and random ones (no `src`)
+// may change recompiled code.
+Snapshot run_program(const char* exe_path, const char* src_path, const ps1_module* m = nullptr) {
+    Snapshot out;
+    const bool expects = std::strcmp(src_path, "-") != 0;  // "-": a random program (ps1_fuzz_exe), none
+    std::ifstream exe_file(exe_path, std::ios::binary), src(expects ? src_path : exe_path);
     CHECK(exe_file && src);
-    if (!exe_file || !src) return;
+    if (!exe_file || !src) return out;
     const std::vector<uint8_t> exe{std::istreambuf_iterator<char>(exe_file), {}};
     CHECK(exe.size() > 0x800);
-    if (exe.size() <= 0x800) return;
+    if (exe.size() <= 0x800) return out;
     const uint32_t pc = le32(exe, 0x10), load = le32(exe, 0x18);
 
     Ps1 p;
+    std::string err;
+    if (m && !p.sys.use_module(m, &err)) std::fprintf(stderr, "%s: module: %s\n", exe_path, err.c_str());
+    CHECK(!m || p.sys.recompiled());
     CpuState& s = p.sys.cpu().state();
     for (size_t i = 0x800; i < exe.size(); ++i) CHECK(p.sys.bus().write8(load + static_cast<uint32_t>(i - 0x800), exe[i]));
     s.pc = pc;
@@ -386,7 +409,7 @@ void run_program(const char* exe_path, const char* src_path) {
     CHECK(p.sys.now() < kMaxCycles);
 
     std::map<uint32_t, uint32_t> want;  // slot -> value
-    for (std::string line; std::getline(src, line);) {
+    for (std::string line; expects && std::getline(src, line);) {
         size_t at = line.find("# expect ");
         if (at == std::string::npos) at = line.find("// expect ");
         if (at == std::string::npos) continue;
@@ -395,25 +418,95 @@ void run_program(const char* exe_path, const char* src_path) {
         CHECK(parsed && slot < kSlots && !want.count(slot));
         if (parsed && slot < kSlots) want[slot] = value;
     }
-    CHECK(!want.empty());
-    for (uint32_t slot = 0; slot < kSlots; ++slot) {
+    CHECK(!expects || !want.empty());
+    for (uint32_t slot = 0; expects && slot < kSlots; ++slot) {
         const uint32_t got = p.r32(kResults + 4 * slot);
         const auto it = want.find(slot);
         const uint32_t expected = it == want.end() ? 0 : it->second;  // unlisted slots stay 0
         if (got != expected) std::fprintf(stderr, "%s: slot %u is 0x%08x, want 0x%08x\n", src_path, slot, got, expected);
         CHECK_EQ(got, expected);
     }
-    for (const std::string& l : lines) {  // bus notes are expected (bus errors are tested); CPU notes aren't
-        if (l.rfind("cpu:", 0) == 0) std::fprintf(stderr, "%s: %s\n", exe_path, l.c_str());
-        CHECK(l.rfind("cpu:", 0) != 0);
-    }
     const std::string name = std::filesystem::path(exe_path).stem().string();
+    const bool smc = name.size() > 4 && name.compare(name.size() - 4, 4, "_smc") == 0;
+    bool changed = false;
+    // Bus notes are expected (bus errors are tested); CPU notes aren't, but in random programs,
+    // which make load hazards on purpose.
+    // Recompiled code changes in *_smc programs and random ones (DMA over code).
+    for (const std::string& l : lines) {
+        const bool cpu = expects && l.rfind("cpu:", 0) == 0;
+        const bool stale = l.find("isn't what was recompiled") != std::string::npos;
+        if (cpu || (stale && !smc && expects)) std::fprintf(stderr, "%s: %s\n", exe_path, l.c_str());
+        CHECK(!cpu && (smc || !expects || !stale));
+        changed |= stale;
+    }
+    if (m && smc) CHECK(changed);  // the code it changed is interpreted, and says so
     if (name.rfind("gpu_", 0) == 0) check_display(p.sys, name);
+    out.cpu = s;
+    out.exceptions = p.sys.cpu().exceptions();
+    out.recompiled = m && p.sys.recompiled() ? p.sys.recompiled()->recompiled_cycles() : 0;
+    out.ram.assign(p.sys.bus().ram(), p.sys.bus().ram() + kRamBytes);
+    out.scratchpad.assign(p.sys.bus().scratchpad(), p.sys.bus().scratchpad() + kScratchpadBytes);
+    return out;
+}
+
+// The two runs ended alike: every register, the cycle, the exceptions taken, the memory.
+void check_same(const char* exe_path, const Snapshot& a, const Snapshot& b) {
+    const CpuState &x = a.cpu, &y = b.cpu;
+    const auto field = [&](const char* what, uint64_t u, uint64_t v) {
+        if (u != v) std::fprintf(stderr, "%s: recompiled run differs: %s 0x%llx, interpreted 0x%llx\n", exe_path, what,
+                                 static_cast<unsigned long long>(v), static_cast<unsigned long long>(u));
+        CHECK_EQ(v, u);
+    };
+    char name[16];
+    for (uint32_t i = 0; i < 32; ++i) field((std::snprintf(name, sizeof name, "r%u", i), name), x.gpr[i], y.gpr[i]);
+    for (uint32_t i = 0; i < 32; ++i) field((std::snprintf(name, sizeof name, "cop0 %u", i), name), x.cop0[i], y.cop0[i]);
+    for (uint32_t i = 0; i < 64; ++i) field((std::snprintf(name, sizeof name, "gte %u", i), name), x.gte[i], y.gte[i]);
+    field("pc", x.pc, y.pc);
+    field("next_pc", x.next_pc, y.next_pc);
+    field("delay_slot", x.delay_slot, y.delay_slot);
+    field("hi", x.hi, y.hi);
+    field("lo", x.lo, y.lo);
+    field("load_reg", x.load_reg, y.load_reg);
+    if (x.load_reg) field("load_value", x.load_value, y.load_value);  // stale while no load is in flight
+    field("cycles", x.cycles, y.cycles);
+    field("exceptions", a.exceptions, b.exceptions);
+    if (a.ram != b.ram || a.scratchpad != b.scratchpad) std::fprintf(stderr, "%s: recompiled run differs: memory\n", exe_path);
+    CHECK(a.ram == b.ram);
+    CHECK(a.scratchpad == b.scratchpad);
+}
+
+const ps1_module* open_module(const char* path) {
+    void* h = dlopen(path, RTLD_NOW | RTLD_LOCAL);  // kept open for the test's life
+    const auto fn = h ? reinterpret_cast<ps1_module_fn>(dlsym(h, PS1_MODULE_SYMBOL)) : nullptr;
+    if (!fn) std::fprintf(stderr, "%s: %s\n", path, dlerror());
+    CHECK(fn != nullptr);
+    return fn ? fn() : nullptr;
+}
+
+// Both ways (#91), and recompiled code must have run some of it.
+void run_recompiled(const char* exe_path, const char* src_path, const char* module_path) {
+    const ps1_module* m = open_module(module_path);
+    if (!m) return;
+    const Snapshot a = run_program(exe_path, src_path), b = run_program(exe_path, src_path, m);
+    check_same(exe_path, a, b);
+    const std::string name = std::filesystem::path(exe_path).stem().string();
+    const uint64_t share = b.cpu.cycles ? b.recompiled * 100 / b.cpu.cycles : 0;
+    std::printf("%s: %llu%% of %llu cycles recompiled\n", name.c_str(), static_cast<unsigned long long>(share),
+                static_cast<unsigned long long>(b.cpu.cycles));
+    CHECK(b.recompiled > 0);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string(argv[1]) == "--recompiled") {
+        if ((argc - 2) % 3 != 0) {
+            std::fprintf(stderr, "usage: ps1_system_test --recompiled [<program.exe> <program source> <module.so>]...\n");
+            return 2;
+        }
+        for (int i = 2; i + 2 < argc; i += 3) run_recompiled(argv[i], argv[i + 1], argv[i + 2]);
+        return check_result();
+    }
     int first = 1;
     if (argc >= 3 && std::string(argv[1]) == "--dump") dump_dir = argv[2], first = 3;
     if ((argc - first) % 2 != 0) {
