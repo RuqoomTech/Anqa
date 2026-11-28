@@ -139,25 +139,36 @@ void Cdrom::respond(uint8_t type, std::initializer_list<uint8_t> bytes) {
     if (!was && irq_line()) irq_.raise(IrqLine::Cdrom);
 }
 
-uint64_t Cdrom::next_event() const {
+// A Play sector that raises no INT (not the end) is the disc turning on, so the CD audio
+// keeps its pace: it waits for no acknowledge.
+bool Cdrom::quiet_sector() const {
+    if (state_ != State::Play || sector_due_ == kNever || !disc_) return false;
+    const uint32_t next = pos_ + 1;
+    return next < disc_->sectors() && !((mode_ & 0x02) && next >= play_end_);
+}
+
+// The next event that waits for the last INT's acknowledge, then kAfterAck.
+uint64_t Cdrom::gated_event() const {
     if (flags_ & 7) return kNever;  // waits for the acknowledge, a register write
-    const uint64_t due = std::min({cmd_due_, second_due_, sector_due_});
+    const uint64_t due = std::min({cmd_due_, second_due_, quiet_sector() ? kNever : sector_due_});
     return due == kNever ? kNever : std::max(due, ready_);
 }
 
+uint64_t Cdrom::next_event() const { return std::min(gated_event(), quiet_sector() ? sector_due_ : kNever); }
+
 void Cdrom::run(uint64_t now) {
     for (uint64_t at; (at = next_event()) <= now;) {
+        const bool quiet = quiet_sector();
         // Ties go to the command, then its second response, then the sector.
-        if (cmd_due_ <= second_due_ && cmd_due_ <= sector_due_) {
+        if (gated_event() == at && cmd_due_ <= second_due_ && (quiet || cmd_due_ <= sector_due_)) {
             cmd_due_ = kNever;
             execute(at);
-        } else if (second_due_ <= sector_due_) {
+        } else if (gated_event() == at && (quiet || second_due_ <= sector_due_)) {
             second_due_ = kNever;
             finish();
         } else {
-            const uint64_t due = sector_due_;
             sector_due_ = kNever;
-            sector(at, due);
+            sector(at);
         }
     }
 }
@@ -346,7 +357,7 @@ void Cdrom::play(uint32_t lba) {
     }
 }
 
-void Cdrom::sector(uint64_t t, uint64_t due) {
+void Cdrom::sector(uint64_t t) {
     if (state_ == State::Play) {
         play(pos_);
         loc_ = ++pos_;
@@ -354,9 +365,7 @@ void Cdrom::sector(uint64_t t, uint64_t due) {
             stop_reading(State::Idle);
             return respond(4, {stat()});
         }
-        // From when it was due, not when it came: a sector held back by an unacknowledged INT
-        // doesn't delay the ones after it, so the CD audio keeps its pace.
-        sector_due_ = due + sector_period();
+        sector_due_ = t + sector_period();
         return;
     }
     seeking_ = false;

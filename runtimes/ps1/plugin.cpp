@@ -52,6 +52,7 @@ phal_file* card_file;  // nullptr: the card lives in memory only, or there is no
 bool card_failed;      // a write to card_file failed (logged once)
 bool audio_on;         // audio_open succeeded
 std::vector<float> audio_buf;
+uint64_t audio_frames;  // queued since load, for the shutdown summary
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
@@ -405,6 +406,7 @@ void play_audio() {
         audio_buf.resize(samples.size());
         for (size_t i = 0; i < samples.size(); ++i) audio_buf[i] = samples[i] / 32768.0f;
         const int r = host->audio_queue(audio_buf.data(), static_cast<uint32_t>(samples.size() / 2));
+        if (r == PHAL_OK) audio_frames += samples.size() / 2;
         if (r != PHAL_OK) {
             phal_logf(host, PHAL_LOG_ERROR, "ps1: audio_queue failed (error %d): running silent", r);
             host->audio_close();
@@ -440,6 +442,7 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     if (r != PHAL_OK) return r;
     card_failed = false;
     load_card();
+    audio_frames = 0;
     open_audio();
     started = false;
     due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
@@ -499,6 +502,7 @@ void p_shutdown() {
                   static_cast<unsigned long long>(cpu.exceptions()), cpu.state().pc,
                   static_cast<unsigned long long>(ps1->gpu().gp0_words()),
                   static_cast<unsigned long long>(ps1->gpu().gp1_commands()));
+        phal_logf(host, PHAL_LOG_INFO, "ps1: %llu audio frames queued", static_cast<unsigned long long>(audio_frames));
     }
     ps1.reset();
     boot_exe.reset();

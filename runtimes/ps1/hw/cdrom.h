@@ -75,7 +75,9 @@ private:
     void error(uint8_t code) { respond(5, {static_cast<uint8_t>(stat() | 1), code}); }
     void execute(uint64_t t);  // the command's first response at cycle t
     void finish();             // its second
-    void sector(uint64_t t, uint64_t due);  // the next sector read or played, due at `due`
+    void sector(uint64_t t);  // the next sector read or played
+    bool quiet_sector() const;
+    uint64_t gated_event() const;
     void play(uint32_t lba);                // a sector's CD-DA to the SPU
     void audio(int16_t left, int16_t right, bool xa);  // one 44100 Hz frame to the SPU
     void stop_reading(State to);

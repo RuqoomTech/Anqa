@@ -111,7 +111,13 @@ check(good 0 "ps1: BIOS loaded from ps1-bios.bin" "ps1: no disc \\(a dump's CUE 
 if(DEFINED match1 AND (NOT match1 STREQUAL match2 OR match1 LESS 283101))  # unset when skipped
   message(FATAL_ERROR "good: want as many exceptions as instructions, half a frame's worth at least: ${match1}, ${match2}")
 endif()
-check(short 5 "ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
+# #90: the SPU's samples reach phal audio (SDL's dummy driver, headless): one frame per 768
+# cycles, so half a PS1 frame's worth (283101 cycles) at least.
+check(good 0 "ps1: ([0-9]+) audio frames queued")
+if(DEFINED match1 AND match1 LESS 368)
+  message(FATAL_ERROR "good: ${match1} audio frames queued, want 368 at least")
+endif()
+check(short 5"ps1: ps1-bios.bin: BIOS is 1000 bytes, not 524288")
 check(none 5 "ps1: no BIOS: import your console's BIOS dump as ps1-bios.bin")
 check(disc 0 "ps1: disc ps1-disc.cue: 1 tracks, no boot EXE \\(ISO9660: LBA 16: no data sector sync pattern\\)")
 check(nobin 5 "ps1: ps1-disc.cue: missing.bin: can't open \\(error -2\\)")

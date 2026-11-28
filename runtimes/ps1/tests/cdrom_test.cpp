@@ -425,13 +425,15 @@ void test_cd_audio() {
     r.sys.run(t0 + 8 * P + 1 - r.now());
     check_sector(__LINE__, r.sound(), frame(t0 + 7 * P), audio_sector(1, 7), atv);
 
-    // An INT left unacknowledged holds sector 9 back, but the head keeps its pace: 10, 11
-    // and 12 come on time.
+    // An INT left unacknowledged holds no Play sector back: sector 9 plays on time, and the
+    // head keeps its pace.
     r.send(0x01);
     r.expect(__LINE__, r.now() + Cdrom::kAckMotorOn, 3, true);  // Getstat's INT3, kept
     r.sys.run(t0 + 9 * P + P / 2 - r.now());
     r.ack();
     r.sys.run(t0 + 12 * P + 1 - r.now());
+    check_sector(__LINE__, r.sound(), frame(t0 + 9 * P), audio_sector(1, 9), atv);
+    check_sector(__LINE__, r.sound(), frame(t0 + 10 * P), audio_sector(1, 10), atv);
     CHECK_BYTES(r.call(__LINE__, 0x11), {0x01, 0x01, 0x00, 0x00, 0x13, 0x00, 0x02, 0x13});  // GetlocP: LBA 13
 
     // A data track plays as silence, though the head moves on.
