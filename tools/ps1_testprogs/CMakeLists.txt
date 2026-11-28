@@ -54,7 +54,7 @@ function(anqa_ps1_program name)
   set(ANQA_PS1_EXES ${ANQA_PS1_EXES} ${exe} PARENT_SCOPE)
   list(GET P_SOURCES 0 src)  # the one with the "expect" lines
   set(ANQA_PS1_RUNS ${ANQA_PS1_RUNS} ${exe} ${src} PARENT_SCOPE)
-  # Its recompiled module (#91): ps1_recomp's C, built like a game pack's.
+  # Its recompiled module (#91): ps1_recomp's C, built like a game pack's (anqa_ps1_module).
   set(c ${CMAKE_CURRENT_BINARY_DIR}/${name}_recomp.c)
   add_custom_command(OUTPUT ${c}
     COMMAND ps1_recomp ${exe} -o ${c}
@@ -62,16 +62,6 @@ function(anqa_ps1_program name)
     COMMENT "PS1 ${name}: recompile" VERBATIM)
   anqa_ps1_module(ps1_module_${name} ${c})
   set(ANQA_PS1_RECOMPILED ${ANQA_PS1_RECOMPILED} ${exe} ${src} $<TARGET_FILE:ps1_module_${name}> PARENT_SCOPE)
-endfunction()
-
-# A module from ps1_recomp's C, as a game pack would build it: against the guest headers only.
-function(anqa_ps1_module target c)
-  add_library(${target} MODULE ${c})
-  target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/ps1/recomp)
-  # Generated code: every function has a jump-in switch and the same locals, used or not.
-  target_compile_options(${target} PRIVATE -O2 -Wall -Wextra -Werror -Wno-unused-label -Wno-unused-variable
-    -Wno-unused-but-set-variable)
-  set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden PREFIX "")
 endfunction()
 
 anqa_ps1_program(minimal SOURCES ${_dir}/programs/minimal.S)

@@ -1,0 +1,143 @@
+# Ridge Racer (USA), the owner's dump (Redump "Ridge Racer (USA)"). No game data: hashes only.
+# The game pack: packs/ps1/ridge-racer-ntsc-u/ (#92).
+
+id         = "ridge-racer-ntsc-u"
+platform   = "ps1"
+title      = "Ridge Racer"
+region     = "NTSC-U"
+module_abi = 1
+public     = false
+
+# For the recompiler (tools/ps1_pack/make.py): functions only reached through pointers, which
+# the analysis can't find from the EXE. Found by running the game (calls the interpreter ran
+# after boot, 3000 frames of the attract mode); the log's "no recompiled code" lines name more.
+[recomp]
+entries = [
+    0x80012148, 0x800123b0, 0x800125e0, 0x8001268c, 0x80012780, 0x800128fc,
+    0x800129e0, 0x80012c3c, 0x80015254, 0x8001536c, 0x800157d8, 0x800158e8,
+    0x80015b90, 0x80017068, 0x800170e8, 0x80017150, 0x80017404, 0x800176a4,
+    0x80017e40, 0x80017eac, 0x80017f18, 0x80017f84, 0x8001805c, 0x80018358,
+    0x80019064, 0x8001a330, 0x8001c6b8, 0x8001c708, 0x8001c824, 0x8001c8f4,
+    0x8001ca1c, 0x8001fe44, 0x8001ff04, 0x8001ffec, 0x800204a8, 0x80020770,
+    0x8002096c, 0x80020bb0, 0x8002559c, 0x800256c8, 0x80025bdc, 0x80025df0,
+    0x80025fe4, 0x800260c0, 0x80026110, 0x80027ed4, 0x8002a894, 0x8002ab18,
+    0x8002ace8, 0x8002ae20, 0x8002b2f4, 0x8002b3a0, 0x8002b460, 0x8002b4d0,
+    0x8002be8c, 0x80030740, 0x80030860, 0x80032e7c, 0x80034038, 0x800340cc,
+    0x800344e8, 0x800348e8, 0x80034f78, 0x80036778, 0x800372b0, 0x800374f0,
+    0x800375fc, 0x8003776c, 0x80037834, 0x8003a254, 0x8003a280, 0x8003a6f0,
+    0x80042bf8, 0x80042e84, 0x80043154, 0x800431fc, 0x80043278, 0x8004329c,
+    0x80043804, 0x80043980, 0x80043b6c, 0x800440a0, 0x800440b4, 0x800440c8,
+    0x80045e34, 0x80045ea0, 0x800460a0, 0x80046114, 0x800461e8, 0x80046310,
+    0x8004638c, 0x80046418, 0x800464a0, 0x800465f4, 0x80046714, 0x80046734,
+    0x800467ec, 0x800467f8, 0x80046b18, 0x80046d10, 0x80047024, 0x80047130,
+    0x800471dc, 0x80047324, 0x80047354, 0x80047384, 0x800473b4, 0x8004744c,
+    0x800477a4, 0x80047844, 0x80047d9c, 0x80047e38, 0x800482f8, 0x80048f30,
+    0x8004a1d0, 0x8004a4a4, 0x8004be14, 0x8004c25c, 0x8004c344, 0x8004c4a4,
+    0x8004c4f4, 0x8004c51c, 0x8004de6c, 0x8004df48, 0x8004e328, 0x8004e3f4,
+    0x8004e558, 0x8004e764, 0x800535c8,
+]
+
+[[dump]]
+file   = "Ridge Racer (USA).cue"
+format = "cue"
+sha256 = "79480fb07615ba2e64e62843f8e479106c2bea24e2c5671c168bd5a100a32bf9"
+sha1   = "dfad4070373f90bc20200ddc652d804e93c6cc69"
+size   = 1550
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 01).bin"
+format = "cue"
+sha256 = "087896cebcc2892be651a2f3e59d963daa35e2f861e25ab46e8ecfaf7c8e1c68"
+sha1   = "5968ee90644e6536ddf544a45fc510a7cc64bb12"
+size   = 3683232
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 02).bin"
+format = "cue"
+sha256 = "310d39dfde51716e075d5ca3c066dae9338ceeba526a025813f5483c1b8ab67e"
+sha1   = "eddcb10dbcf0ab679076f310096b1cb68faffe0c"
+size   = 56419776
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 03).bin"
+format = "cue"
+sha256 = "85a8d023b65192471a66410bae394b0eb12937af56b8f9a582e4b9e9fb517d21"
+sha1   = "6bb4430c2ba1fe7de512708585500a7de2b0a041"
+size   = 48500592
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 04).bin"
+format = "cue"
+sha256 = "21b3e7a2f8d723de284c1917c74116fd8e0061f6ee3a7f4a3993dc2d96ef0eee"
+sha1   = "d11e757b26d3013e2acbde52672251f4cf82b53d"
+size   = 56567952
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 05).bin"
+format = "cue"
+sha256 = "7a6aade4558f4608c8ffa707353c188133cc8127c6b58d1534943ad1c7a86237"
+sha1   = "2f25072e85b2d6839a35ba7fc69a37c3e4cf91a9"
+size   = 57640464
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 06).bin"
+format = "cue"
+sha256 = "691e11cd3b0b1c7719b52c1a8b05b4bf2babc709ffdeb070b500e472f280ac3a"
+sha1   = "11a46d904684bfbd40b79059cded05cb89ca6fc3"
+size   = 54481728
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 07).bin"
+format = "cue"
+sha256 = "26cccd46c01e205346aa708a806c246f22640874c9ceea89aab886d8ef2890cb"
+sha1   = "7a3f2753b22b4aa78f4cc8ff4fc70e22b56ff90c"
+size   = 53670288
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 08).bin"
+format = "cue"
+sha256 = "c67c1dfa8cfa7b9172794a91e8e9d6b0aa7e7650c3ca7bfcf92c61c99226b511"
+sha1   = "3820997047510fb8058eec50fc4e2756538d9e78"
+size   = 21523152
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 09).bin"
+format = "cue"
+sha256 = "a3b2164d8946aab8e67cb16314b40925ce21199072b43bd17a2bc6e4a5b6665a"
+sha1   = "903dc3864dcfee190a127d667ff09ffeea7780cb"
+size   = 13629840
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 10).bin"
+format = "cue"
+sha256 = "47d2c3e3847aa6ef39411bc1144b549b6fd7552cd02e3802e3c2405ed69924a8"
+sha1   = "6cd853f5eab284077afa974f06eac9c2731fd931"
+size   = 2065056
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 11).bin"
+format = "cue"
+sha256 = "ced83c2449659854711d003bfab66c0152ec45fde3c45f2cb9f85d7ddb2d9180"
+sha1   = "eb21b68fb0b4f2ccc1a53d22d964fb8328f25c47"
+size   = 21878304
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 12).bin"
+format = "cue"
+sha256 = "cc7acd8a5275ecf34ba89036f740be96b9cafccc7a9bba84ef275c8df97cfef8"
+sha1   = "f56d4c39e171145a6bbb14a2e35e232f262d6e70"
+size   = 17449488
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 13).bin"
+format = "cue"
+sha256 = "c6dd2f5cde4f53dbca35ce10f71072c6ac1956ebf216d0d7011d437dd978be2e"
+sha1   = "fe9dd4c0658044ecdeebc8b44a0ce6c88a1617c8"
+size   = 26610528
+
+[[dump]]
+file   = "Ridge Racer (USA) (Track 14).bin"
+format = "cue"
+sha256 = "7ff95cc21f36703562a9942a6e8f4bb15e411112c52cfec0db3b891b7811945c"
+sha1   = "83f97e7f3fa37469d7b1cfbd7c0236fb3509573a"
+size   = 33059712

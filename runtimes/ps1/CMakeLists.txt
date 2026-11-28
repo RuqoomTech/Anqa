@@ -119,6 +119,18 @@ target_compile_options(anqa_runtime_ps1 PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_runtime_ps1 PROPERTIES CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)  # only rt_get_plugin (RT_EXPORT)
 
+# A module from ps1_recomp's C (#91), as game packs (packs/ps1) and the test programs build it:
+# against the guest headers only, always optimized (a debug build's -O0 would make it slower
+# than the interpreter). Generated code: every function has a jump-in switch and the same
+# locals, used or not.
+function(anqa_ps1_module target c)
+  add_library(${target} SHARED ${c})
+  target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/ps1/recomp)
+  target_compile_options(${target} PRIVATE -O2 -Wall -Wextra -Werror -Wno-unused-label -Wno-unused-variable
+    -Wno-unused-but-set-variable)
+  set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
+endfunction()
+
 if(NOT ANDROID)  # anqa_run is Linux only
   # ps1_shot (#86): a BIOS image's screen after N frames, as a PPM and its golden hash.
   add_executable(ps1_shot tools/ps1_shot.cpp)
