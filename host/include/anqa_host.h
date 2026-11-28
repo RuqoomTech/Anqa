@@ -23,6 +23,19 @@ const phal_api* anqa_host_api(void);
  * PHAL_ERR_*. */
 int anqa_host_set_root(int32_t root, const char* path);
 
+/* Opens `path` (already checked as phal paths are, never "" or with "..") in a root set with
+ * anqa_host_set_root_opener. Returns an open file descriptor, which phal then owns and closes,
+ * or a negative PHAL_ERR_*. An fd that isn't a regular file open for reading is closed and
+ * refused (a directory with PHAL_ERR_INVALID, anything else with PHAL_ERR_DENIED). Called from
+ * whichever thread calls file_open. */
+typedef int (*anqa_root_open_fn)(void* user, const char* path);
+/* Makes a read-only root (PHAL_ROOT_DATA or PHAL_ROOT_IMPORTS) whose files come from fn
+ * instead of a directory: on Android, the user's own documents (ADR 0019). dir_list on it
+ * returns PHAL_ERR_UNSUPPORTED. It replaces the root's directory and anqa_host_set_root
+ * replaces it; a NULL fn unsets the root. Same timing rules as anqa_host_set_root. Returns
+ * PHAL_OK or PHAL_ERR_INVALID (another root). */
+int anqa_host_set_root_opener(int32_t root, anqa_root_open_fn fn, void* user);
+
 /* A loaded runtime plugin (ADR 0002). */
 typedef struct anqa_plugin anqa_plugin;
 

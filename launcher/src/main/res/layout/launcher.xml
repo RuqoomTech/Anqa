@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher screen (#46). Start/end only, so Arabic mirrors it. fitsSystemWindows sets
-     the root's padding to the system bars, so the side margins are on the children. -->
+<!-- The launcher screen (#46, #110). Start/end only, so Arabic mirrors it. fitsSystemWindows
+     sets the root's padding to the system bars, so the side margins are on the children. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -9,36 +9,29 @@
     android:orientation="vertical">
 
     <Button
-        android:id="@+id/import_file"
+        android:id="@+id/choose_folder"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="@string/import_file" />
+        android:text="@string/choose_folder" />
 
     <LinearLayout
-        android:id="@+id/progress_row"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="24dp"
-        android:layout_marginTop="16dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:max="100"
-            android:mirrorForRtl="true" />
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
 
         <Button
-            android:id="@+id/import_cancel"
+            android:id="@+id/choose_game"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/choose_game" />
+
+        <Button
+            android:id="@+id/choose_bios"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
-            android:text="@string/import_cancel" />
+            android:text="@string/choose_bios" />
     </LinearLayout>
 
     <TextView
@@ -49,6 +42,13 @@
         android:layout_marginTop="16dp"
         android:textAlignment="center"
         android:textDirection="locale" />
+
+    <Button
+        android:id="@+id/play"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/play" />
 
     <Button
         android:id="@+id/start_test"

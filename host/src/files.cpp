@@ -1,6 +1,7 @@
 // phal files. Each root is a directory the host keeps open. A path is walked from the root
 // one component at a time with openat(O_NOFOLLOW), so no "..", absolute path or symlink can
-// lead outside it, and there is no gap between checking a path and opening it.
+// lead outside it, and there is no gap between checking a path and opening it. A read-only
+// root may instead get its files from a callback (anqa_host_set_root_opener, ADR 0019).
 #include "anqa_host.h"
 #include "host_internal.h"
 
@@ -33,6 +34,12 @@ constexpr int32_t kRootCount = 4;
 // pthread rather than std::shared_mutex: its lock calls can't throw back into a plugin.
 pthread_rwlock_t g_roots_lock = PTHREAD_RWLOCK_INITIALIZER;
 int g_roots[kRootCount] = {-1, -1, -1, -1};
+// A root whose files come from a callback instead of a directory (its g_roots entry is -1).
+struct Opener {
+    anqa_root_open_fn fn;
+    void* user;
+};
+Opener g_openers[kRootCount] = {};
 
 struct RootReader {
     // EAGAIN (too many readers) is the only failure this static lock can give; wait it out.
@@ -81,11 +88,12 @@ int component_error(int dir, const char* name, int e) {
     return error_from_errno(e);
 }
 
-// PHAL_OK if `root` is a valid, set root. Callers hold g_roots_lock for reading.
+// PHAL_OK if `root` is a valid, set root; *fd is its directory, or -1 for an opener root.
+// Callers hold g_roots_lock for reading.
 int root_fd(int32_t root, int* fd) {
     if (root < 0 || root >= kRootCount) return PHAL_ERR_INVALID;
     *fd = g_roots[root];
-    return *fd < 0 ? PHAL_ERR_STATE : PHAL_OK;
+    return *fd < 0 && !g_openers[root].fn ? PHAL_ERR_STATE : PHAL_OK;
 }
 
 // Checks a root-relative path: absolute paths and ".." are DENIED; empty, "." and backslash
@@ -180,28 +188,34 @@ int file_open(int32_t root, const char* path, uint32_t flags, phal_file** out) {
         return PHAL_ERR_INVALID;
     if (write && read_only(root)) return PHAL_ERR_DENIED;
 
-    char name[NAME_MAX + 1];
-    const int dir = open_parent(rfd, path, false, name);
-    if (dir < 0) return dir;
-    // O_NONBLOCK so a FIFO can't block the open; it is refused just below.
-    const int oflags = (!write ? O_RDONLY : (read ? O_RDWR : O_WRONLY) | O_CREAT) |
-                       ((flags & PHAL_OPEN_TRUNCATE) ? O_TRUNC : 0) | O_NOFOLLOW | O_CLOEXEC |
-                       O_NONBLOCK;
     int fd;
-    do {
-        fd = openat(dir, name, oflags, 0666);
-    } while (fd < 0 && errno == EINTR);
-    if (fd < 0) {
-        r = component_error(dir, name, errno);
+    if (rfd < 0) {  // an opener root (read-only, so this is a read)
+        fd = g_openers[root].fn(g_openers[root].user, path);
+        if (fd < 0) return fd >= PHAL_ERR_DEVICE_LOST ? fd : PHAL_ERR_IO;  // only PHAL_ERR_* out
+    } else {
+        char name[NAME_MAX + 1];
+        const int dir = open_parent(rfd, path, false, name);
+        if (dir < 0) return dir;
+        // O_NONBLOCK so a FIFO can't block the open; it is refused just below.
+        const int oflags = (!write ? O_RDONLY : (read ? O_RDWR : O_WRONLY) | O_CREAT) |
+                           ((flags & PHAL_OPEN_TRUNCATE) ? O_TRUNC : 0) | O_NOFOLLOW | O_CLOEXEC |
+                           O_NONBLOCK;
+        do {
+            fd = openat(dir, name, oflags, 0666);
+        } while (fd < 0 && errno == EINTR);
+        if (fd < 0) {
+            r = component_error(dir, name, errno);
+            close(dir);
+            return r;
+        }
         close(dir);
-        return r;
     }
-    close(dir);
 
     struct stat st;
     if (fstat(fd, &st) != 0) r = error_from_errno(errno);
     else if (S_ISDIR(st.st_mode)) r = PHAL_ERR_INVALID;
-    else if (!S_ISREG(st.st_mode)) r = PHAL_ERR_DENIED;  // FIFOs, devices, sockets
+    else if (!S_ISREG(st.st_mode)) r = PHAL_ERR_DENIED;  // FIFOs, devices, sockets, pipes
+    else if (rfd < 0 && (fcntl(fd, F_GETFL) & O_ACCMODE) == O_WRONLY) r = PHAL_ERR_DENIED;
     if (r != PHAL_OK) {
         close(fd);
         return r;
@@ -304,6 +318,7 @@ int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user) {
         if ((r = root_fd(root, &rfd)) != PHAL_OK) return r;
         if ((r = check_path(path, true)) != PHAL_OK) return r;
         if (!fn) return PHAL_ERR_INVALID;
+        if (rfd < 0) return PHAL_ERR_UNSUPPORTED;  // an opener root has no listing
         dir = open_dir(rfd, path, false);
     }
     if (dir < 0) return dir;
@@ -350,6 +365,18 @@ extern "C" int anqa_host_set_root(int32_t root, const char* path) {
     pthread_rwlock_wrlock(&anqa::g_roots_lock);  // waits for file calls using the old fd
     const int old = anqa::g_roots[root];
     anqa::g_roots[root] = fd;
+    anqa::g_openers[root] = {};
+    if (old >= 0) close(old);
+    pthread_rwlock_unlock(&anqa::g_roots_lock);
+    return PHAL_OK;
+}
+
+extern "C" int anqa_host_set_root_opener(int32_t root, anqa_root_open_fn fn, void* user) {
+    if (root != PHAL_ROOT_DATA && root != PHAL_ROOT_IMPORTS) return PHAL_ERR_INVALID;
+    pthread_rwlock_wrlock(&anqa::g_roots_lock);
+    const int old = anqa::g_roots[root];
+    anqa::g_roots[root] = -1;
+    anqa::g_openers[root] = {fn, fn ? user : nullptr};
     if (old >= 0) close(old);
     pthread_rwlock_unlock(&anqa::g_roots_lock);
     return PHAL_OK;

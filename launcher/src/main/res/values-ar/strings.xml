@@ -4,14 +4,22 @@
     <!-- Touch buttons (#44) -->
     <string name="touch_start">ابدأ</string>
     <string name="touch_select">اختيار</string>
-    <!-- Launcher screen and file import (#46) -->
-    <string name="import_file">استيراد ملف</string>
-    <string name="import_cancel">إلغاء</string>
-    <string name="import_copying">جارٍ نسخ %1$s: %2$d%%</string>
-    <string name="import_copying_bytes">جارٍ نسخ %1$s: %2$s حتى الآن</string>
-    <string name="import_done">تم استيراد %1$s</string>
-    <string name="import_cancelled">أُلغي الاستيراد</string>
-    <string name="import_failed">تعذّر استيراد الملف</string>
-    <string name="import_no_space">لا توجد مساحة كافية. يحتاج الملف إلى %1$s.</string>
+    <!-- Launcher screen: the games folder, read in place (#46, #110) -->
+    <string name="choose_folder">اختر مجلد الألعاب</string>
+    <string name="choose_game">اختر اللعبة</string>
+    <string name="choose_bios">اختر BIOS</string>
+    <string name="no_folder">اختر المجلد على هذا الهاتف الذي تحفظ فيه ألعابك وملف BIOS.</string>
+    <string name="folder_chosen">المجلد: %1$s</string>
+    <string name="bios_chosen">BIOS: %1$s</string>
+    <string name="disc_chosen">اللعبة: %1$s</string>
+    <string name="no_bios">لا يوجد ملف BIOS في المجلد. أضف إليه ملف BIOS الخاص بك (512 كيلوبايت).</string>
+    <string name="several_bios">في المجلد عدة ملفات BIOS. اضغط «اختر BIOS».</string>
+    <string name="no_games">لا توجد ألعاب في المجلد. أضف إليه ملفي ‎.cue و‎.bin الخاصين بلعبة.</string>
+    <string name="several_games">في المجلد عدة ألعاب. اضغط «اختر اللعبة».</string>
+    <string name="folder_lost">تعذّر فتح مجلد الألعاب. اختره مرة أخرى.</string>
+    <string name="bios_lost">لم يعد ملف BIOS المختار في المجلد.</string>
+    <string name="disc_lost">لم تعد اللعبة المختارة في المجلد.</string>
+    <string name="choice_failed">تعذّر استخدام هذا المجلد. اختر مجلدًا على هذا الهاتف أو على بطاقة ذاكرته.</string>
+    <string name="play">العب</string>
     <string name="start_test">بدء الاختبار</string>
 </resources>

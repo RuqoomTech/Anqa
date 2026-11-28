@@ -5,8 +5,8 @@
 //   cache/    a FIFO, a file named "a\b"
 //   outside.txt
 // Checks reading, writing, listing, read-only roots, per-game saves, refused paths and
-// symlinks, error codes, one handle shared by several threads, and switching a root while
-// other threads use files.
+// symlinks, error codes, one handle shared by several threads, switching a root while
+// other threads use files, and a root whose files come from a callback (ADR 0019).
 #include "anqa_host.h"
 #include "check.h"
 
@@ -341,6 +341,78 @@ void check_root_switch() {
     CHECK_EQ(set_root(PHAL_ROOT_SAVES, "saves/a"), PHAL_OK);
 }
 
+// An opener root (ADR 0019): files come from a callback's fds; phal checks paths before it
+// runs, refuses fds it can't read as a regular file, and closes them.
+struct OpenerLog {
+    int calls = 0;
+    int last_fd = -1;
+};
+
+int test_opener(void* user, const char* path) {
+    auto* log = static_cast<OpenerLog*>(user);
+    ++log->calls;
+    const std::string p = path;
+    int fd = PHAL_ERR_NOT_FOUND;
+    if (p == "dump.iso") fd = open((base / "imports/dump.iso").c_str(), O_RDONLY | O_CLOEXEC);
+    else if (p == "sub/inner.txt") fd = open((base / "data/sub/inner.txt").c_str(), O_RDONLY | O_CLOEXEC);
+    else if (p == "dir") fd = open((base / "data").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    else if (p == "wronly") fd = open((base / "cache/a\\b").c_str(), O_WRONLY | O_CLOEXEC);
+    else if (p == "pipe") {
+        int ends[2];
+        if (pipe(ends) != 0) return PHAL_ERR_IO;
+        close(ends[1]);
+        fd = ends[0];
+    } else if (p == "denied") fd = PHAL_ERR_DENIED;
+    else if (p == "odd") fd = -100;  // not a PHAL_ERR_*
+    log->last_fd = fd;
+    return fd;
+}
+
+bool fd_open(int fd) { return fcntl(fd, F_GETFD) != -1; }
+
+void check_opener() {
+    OpenerLog log;
+    CHECK_EQ(anqa_host_set_root_opener(PHAL_ROOT_SAVES, test_opener, &log), PHAL_ERR_INVALID);
+    CHECK_EQ(anqa_host_set_root_opener(PHAL_ROOT_CACHE, test_opener, &log), PHAL_ERR_INVALID);
+    CHECK_EQ(anqa_host_set_root_opener(PHAL_ROOT_IMPORTS, test_opener, &log), PHAL_OK);
+    CHECK_EQ(read_all(PHAL_ROOT_IMPORTS, "dump.iso"), std::string("DUMP"));
+    CHECK_EQ(read_all(PHAL_ROOT_IMPORTS, "sub/inner.txt"), std::string("INNER"));
+    CHECK_EQ(log.calls, 2);
+    CHECK(!fd_open(log.last_fd));  // closed with the file
+
+    for (const auto& [path, want] : {std::pair{"dir", PHAL_ERR_INVALID}, std::pair{"wronly", PHAL_ERR_DENIED},
+                                     std::pair{"pipe", PHAL_ERR_DENIED}}) {
+        CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, path, PHAL_OPEN_READ), want);
+        CHECK(log.last_fd >= 0 && !fd_open(log.last_fd));  // refused and closed
+    }
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "missing", PHAL_OPEN_READ), PHAL_ERR_NOT_FOUND);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "denied", PHAL_OPEN_READ), PHAL_ERR_DENIED);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "odd", PHAL_OPEN_READ), PHAL_ERR_IO);
+
+    // Refused before the callback runs.
+    const int calls = log.calls;
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "../outside.txt", PHAL_OPEN_READ), PHAL_ERR_DENIED);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "/etc/passwd", PHAL_OPEN_READ), PHAL_ERR_DENIED);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "", PHAL_OPEN_READ), PHAL_ERR_INVALID);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "a//b", PHAL_OPEN_READ), PHAL_ERR_INVALID);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "dump.iso", PHAL_OPEN_WRITE), PHAL_ERR_DENIED);
+    CHECK_EQ(log.calls, calls);
+
+    Listing l;
+    CHECK_EQ(list(PHAL_ROOT_IMPORTS, "", &l), PHAL_ERR_UNSUPPORTED);
+    CHECK_EQ(api->dir_create(PHAL_ROOT_IMPORTS, "x"), PHAL_ERR_DENIED);
+    CHECK_EQ(api->file_remove(PHAL_ROOT_IMPORTS, "dump.iso"), PHAL_ERR_DENIED);
+
+    // Each replaces the other; a NULL opener unsets the root.
+    CHECK_EQ(set_root(PHAL_ROOT_IMPORTS, "imports"), PHAL_OK);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "sub/inner.txt", PHAL_OPEN_READ), PHAL_ERR_NOT_FOUND);
+    CHECK_EQ(log.calls, calls);
+    CHECK_EQ(anqa_host_set_root_opener(PHAL_ROOT_IMPORTS, nullptr, &log), PHAL_OK);
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "dump.iso", PHAL_OPEN_READ), PHAL_ERR_STATE);
+    CHECK_EQ(set_root(PHAL_ROOT_IMPORTS, "imports"), PHAL_OK);
+    CHECK_EQ(read_all(PHAL_ROOT_IMPORTS, "dump.iso"), std::string("DUMP"));
+}
+
 // Out of file descriptors is a resource limit, reported as NO_MEMORY rather than IO.
 void check_fd_limit() {
     const int next = open("/dev/null", O_RDONLY | O_CLOEXEC);  // the lowest free fd
@@ -376,6 +448,7 @@ int main() {
     check_symlinks();
     check_threads();
     check_root_switch();
+    check_opener();
     check_fd_limit();
     for (int32_t root = 0; root < 4; ++root) anqa_host_set_root(root, nullptr);
     CHECK_EQ(open_result(PHAL_ROOT_DATA, "pack.bin", PHAL_OPEN_READ), PHAL_ERR_STATE);
