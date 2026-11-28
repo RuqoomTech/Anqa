@@ -22,9 +22,10 @@ android {
         }
         externalNativeBuild {
             cmake {
-                // The app's library (it pulls in libSDL3.so) and the runtimes it runs (#42, #83).
-                // The host tests build from the android-arm64 CMake preset instead.
-                targets += listOf("anqa_app", "anqa_runtime_test", "anqa_runtime_ps1")
+                // The app's library (it pulls in libSDL3.so), the runtimes it runs (#42, #83) and
+                // the game packs' modules (#92). The host tests build from the android-arm64
+                // CMake preset instead.
+                targets += listOf("anqa_app", "anqa_runtime_test", "anqa_runtime_ps1", "anqa_pack_ridge-racer-ntsc-u")
             }
         }
     }

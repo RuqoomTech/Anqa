@@ -133,8 +133,16 @@ void check_main() {
     CHECK_EQ(anqa_run::main(2, argv.data()), anqa_run::kExitPlugin);
 }
 
+void check_pack_id() {
+    CHECK(anqa_run::pack_id_ok("ridge-racer-ntsc-u"));
+    CHECK(anqa_run::pack_id_ok("a1"));
+    for (const char* bad : {"", "-a", "a-", "a--b", "A", "a_b", "a.b", "../a", "a/b", "a b"}) CHECK(!anqa_run::pack_id_ok(bad));
+    CHECK(!anqa_run::pack_id_ok(std::string(65, 'a')));
+}
+
 int main() {
     check_parse();
+    check_pack_id();
     check_main();
     CHECK_EQ(std::string(anqa_run::error_name(PHAL_ERR_IO)), std::string("PHAL_ERR_IO"));
     CHECK_EQ(std::string(anqa_run::error_name(-100)), std::string("unknown error"));
