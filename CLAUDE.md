@@ -1,6 +1,6 @@
 # Anqa
 
-Closed-source, ad-supported Android app. Runs console games natively via static
+Ad-supported Android app, its code public (ADR 0018). Runs console games natively via static
 recompilation: PS1 first (Ridge Racer), later PS2, PS3, Xbox 360 and original
 Xbox. Recompiled game code ships in game packs; every user supplies their own dump
 for all game assets.
@@ -11,7 +11,7 @@ Progress: docs/PROGRESS.md.
 ## Project facts
 - Company: RuqoomTech
 - Android package name: com.ruqoomtech.anqa
-- Repo: github.com/RuqoomTech/Anqa (private)
+- Repo: github.com/RuqoomTech/Anqa (public since 2026-11-28, ADR 0018)
 
 ## Session routine
 - Every session starts by reading docs/PROGRESS.md.

@@ -32,8 +32,8 @@ SHA-1.
   not code we build; the license audit, which needs a license file in each `third_party/`
   directory, doesn't see it.
 - **This is an exception to ADR 0001's license list:** Redump publishes no license, so its
-  data is used without one. Legal counsel must review it before any public release
-  (PLAN.md, Open decisions), together with whether the app may ship it.
+  data is used without one. No legal review is needed (owner, ADR 0018), and the repo
+  that holds it is public.
 - `manifests/db/ps1.toml` is ours: one `[[game]]` per release we work on, with `id`
   (the manifest id), `title`, `region`, `redump` (the game's name in the datfile),
   optional `serials` (from SYSTEM.CNF's `BOOT` line, as `ps1_info` prints it), `status`
@@ -54,6 +54,6 @@ Redump PS1 datfile, redump.org: no license published (see Decision). No code dep
   entry is bad or unverified, and the app can say so.
 - The datfile has no serials, so a dump not in it can only be named by the serial
   `ps1_info` reads, and only if our own `ps1.toml` lists it.
-- The legal question is open until counsel reviews it; removing the datfile would leave
+- Removing the datfile would leave
   `ps1.toml` and the manifests' own hashes working, without the Redump cross-check.
 - No Sony names reach app strings from the datfile: its header is not shown in the app.

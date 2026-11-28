@@ -13,8 +13,7 @@ Users are often non-technical. They should only pick their dump and play.
   verifies its hash and extracts assets locally.
 - Generated code lives only in the private games-private repo and private CI.
 - Tester builds bundle packs in the APK; the store build uses Play Feature Delivery.
-- On-device generation stays a ready fallback if legal review requires it.
+- On-device generation stays a ready fallback if ever needed.
 
 ## Consequences
-Simplest user experience. Higher legal exposure than shipping no game code; legal review
-is required before any public release.
+Simplest user experience. No legal review is required before a public release (ADR 0018).
