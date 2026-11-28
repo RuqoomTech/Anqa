@@ -1,8 +1,10 @@
-// ps1_shot [--disc <dump.cue>] [--wav <out.wav>] <bios.bin> <frames> <out.ppm> (#86, #87, #90): runs a BIOS image on
+// ps1_shot [--disc <dump.cue>] [--wav <out.wav>] [--module <module.so>] <bios.bin> <frames> <out.ppm>
+// (#86, #87, #90, #91): runs a BIOS image on
 // the bare system for that many frames (to each VBlank) and writes the GPU's display as a PPM,
 // printing its size and its golden hash (FNV-1a 64 of the RGBA8 pixels, as anqa_run --golden
 // prints). With --disc the dump is in the drive, and the frame where the CPU first runs its
-// boot EXE is printed. With --wav the SPU's output is written as a 44100 Hz stereo WAV.
+// boot EXE is printed. With --wav the SPU's output is written as a 44100 Hz stereo WAV. With
+// --module a recompiled module runs (ps1_recomp's), and how much of the run it did is printed.
 // A real BIOS's screen is Sony's and a game's is its publisher's: keep the image local, never
 // commit or post it. The same goes for its sound.
 #include "disc/boot.h"
@@ -19,24 +21,46 @@
 #include <string>
 #include <vector>
 
+#include <dlfcn.h>
+
+namespace {
+
+// Only the recompiled code's lines: the rest are the devices' notes.
+void log_recomp(void*, const char* message) {
+    if (std::strncmp(message, "recomp:", 7) == 0) std::fprintf(stderr, "ps1_shot: %s\n", message);
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
-    const char *cue = nullptr, *wav = nullptr;
-    while (argc >= 6 && (std::strcmp(argv[1], "--disc") == 0 || std::strcmp(argv[1], "--wav") == 0)) {
-        (argv[1][2] == 'd' ? cue : wav) = argv[2];
+    const char *cue = nullptr, *wav = nullptr, *module = nullptr;
+    while (argc >= 6 && (std::strcmp(argv[1], "--disc") == 0 || std::strcmp(argv[1], "--wav") == 0 ||
+                         std::strcmp(argv[1], "--module") == 0)) {
+        (argv[1][2] == 'd' ? cue : argv[1][2] == 'w' ? wav : module) = argv[2];
         argv += 2;
         argc -= 2;
     }
     if (argc != 4) {
-        std::fprintf(stderr, "usage: ps1_shot [--disc <dump.cue>] [--wav <out.wav>] <bios.bin> <frames> <out.ppm>\n");
+        std::fprintf(stderr,
+                     "usage: ps1_shot [--disc <dump.cue>] [--wav <out.wav>] [--module <module.so>] <bios.bin> <frames> "
+                     "<out.ppm>\n");
         return 2;
     }
     std::ifstream in(argv[1], std::ios::binary);
     const std::vector<uint8_t> image{std::istreambuf_iterator<char>(in), {}};
-    anqa::ps1::System sys(nullptr, nullptr);
+    anqa::ps1::System sys(log_recomp, nullptr);
     std::string err;
     if (!in || !sys.load_bios(image, &err)) {
         std::fprintf(stderr, "ps1_shot: %s: %s\n", argv[1], in ? err.c_str() : "can't read it");
         return 1;
+    }
+    if (module) {
+        void* h = dlopen(module, RTLD_NOW | RTLD_LOCAL);  // open until exit
+        const auto fn = h ? reinterpret_cast<ps1_module_fn>(dlsym(h, PS1_MODULE_SYMBOL)) : nullptr;
+        if (!fn || !sys.use_module(fn(), &err)) {
+            std::fprintf(stderr, "ps1_shot: %s: %s\n", module, fn ? err.c_str() : dlerror());
+            return 1;
+        }
     }
     std::optional<anqa::ps1::BootExe> exe;
     if (cue) {
@@ -71,6 +95,10 @@ int main(int argc, char** argv) {
         }
     }
     if (exe && !booted) std::printf("ps1_shot: the boot EXE didn't run, pc 0x%08x\n", sys.cpu().state().pc);
+    if (const anqa::ps1::Recompiled* code = sys.recompiled()) {
+        std::printf("ps1_shot: recompiled code ran %llu of %llu cycles\n",
+                    static_cast<unsigned long long>(code->recompiled_cycles()), static_cast<unsigned long long>(sys.now()));
+    }
 
     if (wav) {  // a canonical 16-bit PCM WAV, little-endian like the host
         std::ofstream f(wav, std::ios::binary);

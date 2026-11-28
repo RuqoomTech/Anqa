@@ -59,6 +59,10 @@ bool Bus::access(uint32_t addr, void* v, uint32_t size, bool write) {
     } else if (segment == 0 || segment >= 4) {  // KUSEG above 512 MB has nothing
         if (phys < kRamWindow) {
             mem = ram_->data() + (phys & (kRamBytes - 1));
+            if (write && code_pages_) {
+                const uint32_t page = (phys & (kRamBytes - 1)) >> 12;
+                if (code_pages_->page[page]) code_pages_->gen[page] = ++code_pages_->code_gen;
+            }
         } else if (in(phys, kScratchpad, kScratchpadBytes)) {
             if (segment != 5) mem = scratchpad_.data() + (phys - kScratchpad);
         } else if (in(phys, kIo, kIoBytes)) {

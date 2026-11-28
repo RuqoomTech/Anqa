@@ -66,7 +66,7 @@ target_compile_options(ps1_gte_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_gte_test COMMAND ps1_gte_test)
 
 # The devices and the system that runs them with the CPU (#85).
-add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp hw/cdrom.cpp hw/sio.cpp hw/memcard.cpp
+add_library(anqa_ps1_system STATIC system.cpp recomp/dispatch.cpp hw/timers.cpp hw/dma.cpp hw/cdrom.cpp hw/sio.cpp hw/memcard.cpp
   hw/spu.cpp hw/xa.cpp gpu/gpu.cpp gpu/raster.cpp)
 target_link_libraries(anqa_ps1_system PUBLIC anqa_ps1_interp anqa_ps1_disc)
 target_compile_options(anqa_ps1_system PRIVATE -Wall -Wextra -Werror)
@@ -77,7 +77,7 @@ set_target_properties(anqa_ps1_system PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_executable(ps1_system_test tests/system_test.cpp)
 target_include_directories(ps1_system_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests  # check.h
   ${CMAKE_SOURCE_DIR}/host/runner)  # golden.h
-target_link_libraries(ps1_system_test PRIVATE anqa_ps1_system)
+target_link_libraries(ps1_system_test PRIVATE anqa_ps1_system ${CMAKE_DL_LIBS})
 target_compile_options(ps1_system_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_system_test COMMAND ps1_system_test)
 
@@ -114,7 +114,7 @@ add_test(NAME ps1_pad_test COMMAND ps1_pad_test)
 # builds against host/include only and never links anqa_host.
 add_library(anqa_runtime_ps1 MODULE plugin.cpp)
 target_include_directories(anqa_runtime_ps1 PRIVATE ${CMAKE_SOURCE_DIR}/host/include)
-target_link_libraries(anqa_runtime_ps1 PRIVATE anqa_ps1_system)
+target_link_libraries(anqa_runtime_ps1 PRIVATE anqa_ps1_system ${CMAKE_DL_LIBS})
 target_compile_options(anqa_runtime_ps1 PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_runtime_ps1 PROPERTIES CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)  # only rt_get_plugin (RT_EXPORT)
@@ -123,7 +123,7 @@ if(NOT ANDROID)  # anqa_run is Linux only
   # ps1_shot (#86): a BIOS image's screen after N frames, as a PPM and its golden hash.
   add_executable(ps1_shot tools/ps1_shot.cpp)
   target_include_directories(ps1_shot PRIVATE ${CMAKE_SOURCE_DIR}/host/runner)  # golden.h
-  target_link_libraries(ps1_shot PRIVATE anqa_ps1_system)
+  target_link_libraries(ps1_shot PRIVATE anqa_ps1_system ${CMAKE_DL_LIBS})
   target_compile_options(ps1_shot PRIVATE -Wall -Wextra -Werror)
 
   # ctest adds the cross build's emulator (qemu) only to a target command, so the script gets

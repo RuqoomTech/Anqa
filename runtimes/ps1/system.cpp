@@ -7,7 +7,8 @@
 namespace anqa::ps1 {
 
 System::System(LogFn log, void* user, LogFn info)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), spu_(irq_), dma_(bus_, irq_, log, user), sio_(irq_) {
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), spu_(irq_), dma_(bus_, irq_, log, user), sio_(irq_),
+      log_(log), user_(user) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
     dma_.connect(Dma::Cdrom, &cdrom_);
@@ -45,12 +46,19 @@ void System::run_until(uint64_t cycle) {
         // The timers were synced at now() by video() or the write that stopped the last slice.
         const uint64_t stop =
             std::min({cycle, next_video_, timers_.next_event(now()), cdrom_.next_event(), sio_.next_event()});
-        if (stop > now()) cpu_.run(stop - now());
+        if (stop > now()) code_ ? code_->run(stop - now()) : cpu_.run(stop - now());
         spu_.sync(now());  // before the drive's audio for now arrives
         cdrom_.run(now());
         sio_.sync(now());
         video(true);
     }
+}
+
+bool System::use_module(const ps1_module* m, std::string* err) {
+    if (!Recompiled::check(m, err)) return false;
+    code_.reset();  // first: its destructor takes the code pages off the bus
+    code_ = std::make_unique<Recompiled>(cpu_, bus_, m, log_, user_);
+    return true;
 }
 
 void System::run(uint64_t cycles) { run_until(now() + cycles); }

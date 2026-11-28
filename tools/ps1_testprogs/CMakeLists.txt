@@ -54,6 +54,24 @@ function(anqa_ps1_program name)
   set(ANQA_PS1_EXES ${ANQA_PS1_EXES} ${exe} PARENT_SCOPE)
   list(GET P_SOURCES 0 src)  # the one with the "expect" lines
   set(ANQA_PS1_RUNS ${ANQA_PS1_RUNS} ${exe} ${src} PARENT_SCOPE)
+  # Its recompiled module (#91): ps1_recomp's C, built like a game pack's.
+  set(c ${CMAKE_CURRENT_BINARY_DIR}/${name}_recomp.c)
+  add_custom_command(OUTPUT ${c}
+    COMMAND ps1_recomp ${exe} -o ${c}
+    DEPENDS ${exe} ps1_recomp
+    COMMENT "PS1 ${name}: recompile" VERBATIM)
+  anqa_ps1_module(ps1_module_${name} ${c})
+  set(ANQA_PS1_RECOMPILED ${ANQA_PS1_RECOMPILED} ${exe} ${src} $<TARGET_FILE:ps1_module_${name}> PARENT_SCOPE)
+endfunction()
+
+# A module from ps1_recomp's C, as a game pack would build it: against the guest headers only.
+function(anqa_ps1_module target c)
+  add_library(${target} MODULE ${c})
+  target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/runtimes/ps1/recomp)
+  # Generated code: every function has a jump-in switch and the same locals, used or not.
+  target_compile_options(${target} PRIVATE -O2 -Wall -Wextra -Werror -Wno-unused-label -Wno-unused-variable
+    -Wno-unused-but-set-variable)
+  set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden PREFIX "")
 endfunction()
 
 anqa_ps1_program(minimal SOURCES ${_dir}/programs/minimal.S)
@@ -70,12 +88,30 @@ anqa_ps1_program(gpu_shapes SOURCES ${_dir}/programs/gpu_shapes.c)
 anqa_ps1_program(gpu_textures SOURCES ${_dir}/programs/gpu_textures.c)
 anqa_ps1_program(gpu_blend SOURCES ${_dir}/programs/gpu_blend.c)
 anqa_ps1_program(gpu_transfer SOURCES ${_dir}/programs/gpu_transfer.c)
+anqa_ps1_program(recomp_calls SOURCES ${_dir}/programs/recomp_calls.c)
+anqa_ps1_program(recomp_smc SOURCES ${_dir}/programs/recomp_smc.c)
 
 add_test(NAME ps1_exe_header COMMAND ${Python3_EXECUTABLE} ${_dir}/check_exe.py ${ANQA_PS1_EXES})
 # Every program run on the whole system, its results checked (#84, #85), and the GPU
 # programs' displays against their golden hashes (#86).
 add_test(NAME ps1_programs COMMAND ps1_system_test ${ANQA_PS1_RUNS})
 set_tests_properties(ps1_programs PROPERTIES ENVIRONMENT ANQA_GOLDEN_DIR=${CMAKE_SOURCE_DIR}/tools/golden)
+# Every program interpreted and recompiled (#91): the same results, CPU state, cycles and memory.
+add_test(NAME ps1_programs_recompiled COMMAND ps1_system_test --recompiled ${ANQA_PS1_RECOMPILED})
+set_tests_properties(ps1_programs_recompiled PROPERTIES ENVIRONMENT ANQA_GOLDEN_DIR=${CMAKE_SOURCE_DIR}/tools/golden)
+# Seeded random programs (ps1_fuzz_exe), interpreted and recompiled, must end alike (#91).
+set(_fuzz "")
+foreach(seed RANGE 1 32)
+  set(exe ${CMAKE_CURRENT_BINARY_DIR}/fuzz_${seed}.exe)
+  set(c ${CMAKE_CURRENT_BINARY_DIR}/fuzz_${seed}_recomp.c)
+  add_custom_command(OUTPUT ${exe} COMMAND ps1_fuzz_exe ${seed} ${exe} DEPENDS ps1_fuzz_exe
+    COMMENT "PS1 random program ${seed}" VERBATIM)
+  add_custom_command(OUTPUT ${c} COMMAND ps1_recomp ${exe} -o ${c} DEPENDS ${exe} ps1_recomp
+    COMMENT "PS1 random program ${seed}: recompile" VERBATIM)
+  anqa_ps1_module(ps1_module_fuzz_${seed} ${c})
+  list(APPEND _fuzz ${exe} - $<TARGET_FILE:ps1_module_fuzz_${seed}>)
+endforeach()
+add_test(NAME ps1_recomp_fuzz COMMAND ps1_system_test --recompiled ${_fuzz})
 add_test(NAME ps1_testprogs_tests
   COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${_dir} -p "test_*.py")
 
@@ -116,6 +152,7 @@ add_test(NAME ps1_runtime_rom
   COMMAND ${CMAKE_COMMAND} -DANQA_RUN=$<TARGET_FILE:anqa_run> -DPLUGIN=$<TARGET_FILE:anqa_runtime_ps1>
     -DEMULATOR=${_emulator} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rom_test -DROM=${_rom}.bin
     -DGOLDEN=${CMAKE_SOURCE_DIR}/tools/golden/ps1_gpu_rom.txt
+    -DMODULE=$<TARGET_FILE:ps1_module_minimal>
     -P ${CMAKE_SOURCE_DIR}/runtimes/ps1/tests/run_plugin.cmake)
 set_tests_properties(ps1_runtime_rom PROPERTIES TIMEOUT 120
   SKIP_REGULAR_EXPRESSION "ps1 plugin test: skipped" ENVIRONMENT "VK_LOADER_DRIVERS_SELECT=*lvp*")

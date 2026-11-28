@@ -18,6 +18,7 @@
 #include "hw/spu.h"
 #include "hw/timers.h"
 #include "mem/bus.h"
+#include "recomp/dispatch.h"
 
 #include <cstdint>
 #include <memory>
@@ -38,6 +39,11 @@ public:
     System& operator=(const System&) = delete;
 
     bool load_bios(std::span<const uint8_t> image, std::string* err) { return bus_.load_bios(image, err); }
+
+    // A recompiled module (#91), run from now on wherever it has code; false with *err set if
+    // it can't be. `m` outlives this.
+    bool use_module(const ps1_module* m, std::string* err);
+    Recompiled* recompiled() { return code_.get(); }
 
     void run_frame();             // to the start of the next VBlank
     void run(uint64_t cycles);    // exactly `cycles` more
@@ -83,6 +89,9 @@ private:
     uint64_t frames_ = 0;
     uint64_t next_video_ = 0;  // the cycle of the next blanking edge or scanline start
     uint32_t dot_divider_ = 10;  // the GPU's, as the timers have it
+    LogFn log_;
+    void* user_;
+    std::unique_ptr<Recompiled> code_;  // last: it lets go of the bus first
 };
 
 }  // namespace anqa::ps1

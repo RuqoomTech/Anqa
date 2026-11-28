@@ -527,8 +527,7 @@ void check_op() {
 // LLM = identity, LCM = 0.5 on the diagonal, BK = (100h, 200h, 300h), FC = (100h, 200h, 300h),
 // V0 = (800h, 400h, -200h), V1 = (0, 1000h, 0), V2 = (200h, 200h, 200h), RGBC = R 80h, G 40h,
 // B 20h, CODE 30h, IR0 = 800h (0.5).
-GteRegs lighting() {
-    GteRegs r{};
+void lighting(GteRegs& r) {
     r[kLlm] = 0x1000; r[kLlm + 2] = 0x1000; r[kLlm + 4] = 0x1000;
     r[kLcm] = 0x800; r[kLcm + 2] = 0x800; r[kLcm + 4] = 0x800;
     r[kBk] = 0x100; r[kBk + 1] = 0x200; r[kBk + 2] = 0x300;
@@ -540,13 +539,13 @@ GteRegs lighting() {
     r[5] = 0x200;
     r[kRgbc] = 0x30204080;
     r[kIr0] = 0x800;
-    return r;
 }
 
 // NCS: LLM*V0 = (800h, 400h, -200h), IR3 saturated to 0 by lm=1 (bit 22); then BK + LCM*IR =
 // (100h+400h, 200h+200h, 300h+0).
 void check_ncs() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kRgb1] = 0xAABBCCDD;
     r[kRgb2] = 0x11223344;
     run(r, kNcs);
@@ -562,7 +561,8 @@ void check_ncs() {
 
 // NCCS: then [R*IR1, G*IR2, B*IR3] SHL 4 SAR 12 = (80h*500h, 40h*400h, 20h*300h) / 256.
 void check_nccs() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     run(r, kNccs);
     CHECK_EQ(get(r, kMac1), 0x280u);
     CHECK_EQ(get(r, kMac2), 0x100u);
@@ -575,7 +575,8 @@ void check_nccs() {
 // NCDS: then toward FC by IR0. IR = FC - MAC = (-180h, 100h, 2A0h), saturated as if lm=0;
 // MAC = IR*IR0 + MAC = (1C0h, 180h, 1B0h) after the shift.
 void check_ncds() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     run(r, kNcds);
     CHECK_EQ(get(r, kMac1), 0x1C0u);
     CHECK_EQ(get(r, kMac2), 0x180u);
@@ -588,7 +589,8 @@ void check_ncds() {
 // The triple forms repeat for V0, V1, V2. After LCM: V0 (500h, 400h, 300h), V1 (100h, A00h,
 // 300h), V2 (200h, 300h, 400h).
 void check_nct_ncct_ncdt() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     run(r, kNct);
     CHECK_EQ(get(r, kRgb0), 0x30304050u);
     CHECK_EQ(get(r, kRgb1), 0x3030A010u);
@@ -597,7 +599,8 @@ void check_nct_ncct_ncdt() {
     CHECK_EQ(get(r, kMac3), 0x400u);
     CHECK_EQ(get(r, kFlag), 0x00400000u);
 
-    GteRegs s = lighting();  // times the color / 256: (280h, 100h, 60h), (80h, 280h, 60h), (100h, C0h, 80h)
+    GteRegs s{};
+    lighting(s);  // times the color / 256: (280h, 100h, 60h), (80h, 280h, 60h), (100h, C0h, 80h)
     run(s, kNcct);
     CHECK_EQ(get(s, kRgb0), 0x30061028u);
     CHECK_EQ(get(s, kRgb1), 0x30062808u);
@@ -606,7 +609,8 @@ void check_nct_ncct_ncdt() {
     CHECK_EQ(get(s, kMac2), 0xC0u);
     CHECK_EQ(get(s, kFlag), 0x00400000u);
 
-    GteRegs t = lighting();  // then halfway to FC: (MAC + FC) / 2
+    GteRegs t{};
+    lighting(t);  // then halfway to FC: (MAC + FC) / 2
     run(t, kNcdt);
     CHECK_EQ(get(t, kRgb0), 0x301B181Cu);
     CHECK_EQ(get(t, kRgb1), 0x301B240Cu);
@@ -618,7 +622,8 @@ void check_nct_ncct_ncdt() {
 // CC and CDP start from IR = (1000h, 800h, 400h): BK + LCM*IR = (900h, 600h, 500h), times the
 // color / 256 = (480h, 180h, A0h).
 void check_cc_cdp() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kIr1] = 0x1000; r[kIr2] = 0x800; r[kIr3] = 0x400;
     run(r, kCc);
     CHECK_EQ(get(r, kMac1), 0x480u);
@@ -627,7 +632,8 @@ void check_cc_cdp() {
     CHECK_EQ(get(r, kRgb2), 0x300A1848u);
     CHECK_EQ(get(r, kFlag), 0u);
 
-    GteRegs s = lighting();  // CDP: IR = FC - MAC = (-380h, 80h, 260h), MAC = (2C0h, 1C0h, 1D0h)
+    GteRegs s{};
+    lighting(s);  // CDP: IR = FC - MAC = (-380h, 80h, 260h), MAC = (2C0h, 1C0h, 1D0h)
     s[kIr1] = 0x1000; s[kIr2] = 0x800; s[kIr3] = 0x400;
     run(s, kCdp);
     CHECK_EQ(get(s, kMac1), 0x2C0u);
@@ -640,7 +646,8 @@ void check_cc_cdp() {
 // DCPL: [R*IR1, G*IR2, B*IR3] SHL 4 = (800000h, 200000h, 80000h) from IR = (1000h, 800h,
 // 400h); IR = FC - MAC = (-700h, 0, 280h); MAC = (480h, 200h, 1C0h).
 void check_dcpl() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kIr1] = 0x1000; r[kIr2] = 0x800; r[kIr3] = 0x400;
     run(r, kDcpl);
     CHECK_EQ(get(r, kMac1), 0x480u);
@@ -654,7 +661,8 @@ void check_dcpl() {
 // DPCS: [R,G,B] SHL 16 = (800000h, 400000h, 200000h); IR = (-700h, -200h, 100h);
 // MAC = (480h, 300h, 280h).
 void check_dpcs() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     run(r, kDpcs);
     CHECK_EQ(get(r, kMac1), 0x480u);
     CHECK_EQ(get(r, kMac2), 0x300u);
@@ -665,7 +673,8 @@ void check_dpcs() {
 
 // DPCT reads RGB0 three times as the FIFO moves on; FC = 0 and IR0 = 0.5 halve each color.
 void check_dpct() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kFc] = 0; r[kFc + 1] = 0; r[kFc + 2] = 0;
     r[kRgb0] = 0x11223344;
     r[kRgb1] = 0x55667788;
@@ -683,7 +692,8 @@ void check_dpct() {
 // INTPL: IR SHL 12 toward FC = (200h, 0, 300h) by 0.5: IR = (100h, -200h, 0), MAC =
 // (180h, 100h, 300h).
 void check_intpl() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kFc] = 0x200; r[kFc + 1] = 0; r[kFc + 2] = 0x300;
     r[kIr1] = 0x100; r[kIr2] = 0x200; r[kIr3] = 0x300;
     run(r, kIntpl);
@@ -697,7 +707,8 @@ void check_intpl() {
 // GPF: IR*IR0 SAR 12 with IR0 = 1.0; the color FIFO saturates to 0-FFh (bits 21-19, not
 // errors).
 void check_gpf() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kIr0] = 0x1000;
     r[kIr1] = 0x7FFF;
     r[kIr2] = static_cast<uint32_t>(-0x10);
@@ -713,7 +724,8 @@ void check_gpf() {
 
 // GPL: (MAC SHL 12 + IR*IR0) SAR 12 = MAC + IR/2.
 void check_gpl() {
-    GteRegs r = lighting();
+    GteRegs r{};
+    lighting(r);
     r[kMac1] = 1; r[kMac2] = 2; r[kMac3] = 3;
     r[kIr1] = 0x100; r[kIr2] = 0x200;
     r[kIr3] = static_cast<uint32_t>(-0x300);

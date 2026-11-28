@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include <dlfcn.h>
+
 namespace {
 
 using anqa::ps1::BootExe;
@@ -432,12 +434,40 @@ int p_init(const phal_api* api) {
     return PHAL_OK;
 }
 
+// The game module (#91): a recompiled EXE, from any path the host gives. Closed only once the
+// System that runs it is gone.
+void* module_handle;
+
+void close_module() {
+    if (module_handle) dlclose(module_handle);
+    module_handle = nullptr;
+}
+
+// None: the interpreter runs everything. One that can't be used fails the load: running the
+// game interpreted instead would hide a broken pack.
+int load_module(const char* path) {
+    if (!path || !*path) return PHAL_OK;
+    std::string err;
+    module_handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    const auto fn = module_handle ? reinterpret_cast<ps1_module_fn>(dlsym(module_handle, PS1_MODULE_SYMBOL)) : nullptr;
+    if (!fn) {
+        const char* e = dlerror();
+        err = e ? e : "no " PS1_MODULE_SYMBOL;
+    } else if (const ps1_module* m = fn(); ps1->use_module(m, &err)) {
+        phal_logf(host, PHAL_LOG_INFO, "ps1: game module %s: %u functions", path, m->func_count);
+        return PHAL_OK;
+    }
+    phal_logf(host, PHAL_LOG_ERROR, "ps1: game module %s: %s", path, err.c_str());
+    return PHAL_ERR_INVALID;
+}
+
 int p_load(const rt_manifest* manifest, const char* module_path) {
     (void)manifest;
-    (void)module_path;  // shortcut: no game module until game packs (#92); the interpreter runs everything
     ps1 = std::make_unique<System>(log_bus, nullptr, log_info);  // the CPU at the BIOS's first instruction
+    close_module();  // the last load's, its System gone
     boot_exe.reset();
-    int r = load_bios();
+    int r = load_module(module_path);
+    if (r == PHAL_OK) r = load_bios();
     if (r == PHAL_OK) r = load_disc();
     if (r != PHAL_OK) return r;
     card_failed = false;
@@ -496,15 +526,20 @@ void p_shutdown() {
     if (ps1) {
         auto& cpu = ps1->cpu();
         phal_logf(host, PHAL_LOG_INFO,
-                  "ps1: %llu frames, interpreter ran %llu instructions and %llu exceptions, ending at pc 0x%08x, "
+                  "ps1: %llu frames, CPU ran %llu instructions and %llu exceptions, ending at pc 0x%08x, "
                   "GPU got %llu GP0 words and %llu GP1 commands",
                   static_cast<unsigned long long>(ps1->frames()), static_cast<unsigned long long>(cpu.instructions()),
                   static_cast<unsigned long long>(cpu.exceptions()), cpu.state().pc,
                   static_cast<unsigned long long>(ps1->gpu().gp0_words()),
                   static_cast<unsigned long long>(ps1->gpu().gp1_commands()));
         phal_logf(host, PHAL_LOG_INFO, "ps1: %llu audio frames queued", static_cast<unsigned long long>(audio_frames));
+        if (const anqa::ps1::Recompiled* code = ps1->recompiled()) {
+            phal_logf(host, PHAL_LOG_INFO, "ps1: recompiled code ran %llu of them",
+                      static_cast<unsigned long long>(code->recompiled_cycles()));
+        }
     }
     ps1.reset();
+    close_module();
     boot_exe.reset();
     host = nullptr;
 }

@@ -13,6 +13,8 @@
 // Anything else has no memory: the access fails (a bus error on the console) and is logged.
 #pragma once
 
+#include "recomp/guest.h"
+
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -65,6 +67,12 @@ public:
 
     void set_devices(IoDevices* devices) { devices_ = devices; }
 
+    // For recompiled code (#91): the memory its fast path uses, and the pages it was compiled
+    // from, stamped on every write that reaches them (the CPU's or DMA's). nullptr: none.
+    uint8_t* ram() { return ram_->data(); }
+    uint8_t* scratchpad() { return scratchpad_.data(); }
+    void set_code_pages(ps1_code_pages* pages) { code_pages_ = pages; }
+
 private:
     bool access(uint32_t addr, void* v, uint32_t size, bool write);
     void note(const char* what, uint32_t addr, uint32_t size, bool write);
@@ -77,6 +85,7 @@ private:
     std::array<uint8_t, kScratchpadBytes> scratchpad_{};
     std::array<uint8_t, kIoBytes> io_{};
     IoDevices* devices_ = nullptr;
+    ps1_code_pages* code_pages_ = nullptr;
     uint32_t cache_control_ = 0;
     uint64_t unmapped_ = 0;
     uint32_t logged_ = 0;

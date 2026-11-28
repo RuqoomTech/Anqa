@@ -111,7 +111,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] Pads and memory cards
 - [x] GTE: every command, FLAG, the UNR division and the register quirks (ADR 0015)
 - [x] SPU and CD audio
-- [ ] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter
+- [x] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter (ADR 0021)
 - [ ] Ridge Racer game pack (built in games-private): boot, menu, race
 - [ ] Later in the phase or after: our own BIOS replacement, MDEC, XA
 

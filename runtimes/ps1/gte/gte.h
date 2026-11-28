@@ -14,7 +14,7 @@
 
 namespace anqa::ps1 {
 
-using GteRegs = std::array<uint32_t, 64>;
+using GteRegs = uint32_t[64];  // CpuState::gte
 
 uint32_t gte_read(const GteRegs& r, uint32_t reg);
 void gte_write(GteRegs& r, uint32_t reg, uint32_t v);

@@ -10,8 +10,8 @@
 
 #include "cpu/mips.h"
 #include "mem/bus.h"
+#include "recomp/guest.h"
 
-#include <array>
 #include <cstdint>
 
 namespace anqa::ps1 {
@@ -42,16 +42,8 @@ enum class Exc : uint32_t {
 constexpr uint32_t kResetVector = 0xBFC00000;
 constexpr uint32_t kRamVector = 0x80000080, kRomVector = 0xBFC00180;
 
-struct CpuState {
-    std::array<uint32_t, 32> gpr{};
-    uint32_t pc = kResetVector;       // the instruction to run next
-    uint32_t next_pc = kResetVector + 4;
-    bool delay_slot = false;          // the instruction at pc is in a branch delay slot
-    uint32_t hi = 0, lo = 0;
-    uint32_t load_reg = 0, load_value = 0;  // a load in flight (register 0: none)
-    std::array<uint32_t, 32> cop0{};
-    std::array<uint32_t, 64> gte{};   // data registers 0-31, control registers 32-63
-};
+// The state recompiled code shares (#91): a C struct, guest.h.
+using CpuState = ps1_cpu;
 
 class Interpreter {
 public:
@@ -70,8 +62,27 @@ public:
     void set_interrupt(bool on) { s_.cop0[kCause] = (s_.cop0[kCause] & ~kCauseHardware) | (on ? kCauseHardware : 0); }
 
     CpuState& state() { return s_; }
-    uint64_t instructions() const { return instructions_; }
+    uint64_t instructions() const { return s_.cycles; }
     uint64_t exceptions() const { return exceptions_; }
+    bool stopped() const { return stop_; }
+    void clear_stop() { stop_ = false; }
+
+    // For recompiled code (#91): one load's or store's access, or an exception, of the
+    // instruction at pc, as step() does it; `delay`: it's in a branch delay slot. false: the
+    // exception was taken.
+    bool guest_read(uint32_t addr, uint32_t size, uint32_t* v, uint32_t pc, bool delay) {
+        delay_ = delay;
+        return read(addr, size, v, pc);
+    }
+    bool guest_write(uint32_t addr, uint32_t size, uint32_t v, uint32_t pc, bool delay) {
+        delay_ = delay;
+        return write(addr, size, v, pc);
+    }
+    void guest_exception(Exc code, uint32_t pc, bool delay) {
+        delay_ = delay;
+        if (code == Exc::CpU) coprocessor(2, pc);  // the only coprocessor recompiled code uses
+        else exception(code, pc);
+    }
 
 private:
     void execute(const Insn& in, uint32_t pc);
@@ -96,7 +107,7 @@ private:
     uint32_t written_ = 0;                          // the register this instruction wrote
     bool delay_ = false;                            // this instruction is in a branch delay slot
     bool stop_ = false;                             // run() returns before the next instruction
-    uint64_t instructions_ = 0, exceptions_ = 0;
+    uint64_t exceptions_ = 0;
     uint32_t noted_ = 0;                            // note_once bits
 };
 
