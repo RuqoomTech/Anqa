@@ -1,6 +1,7 @@
 // The PS1 as a whole (#85, ADR 0011): the bus, the CPU and the devices on the I/O ports, run
 // in slices of CPU cycles that end where something happens: a blanking edge (the start of a
-// scanline, HBlank's start or end), a timer's IRQ or the CD-ROM's next event. Pure code, like
+// scanline, HBlank's start or end), a timer's IRQ or the CD-ROM's next event. The SPU is
+// synced lazily (ADR 0017). Pure code, like
 // its parts.
 //
 // shortcut: one cycle per instruction, the interpreter's (#84); wait states come later.
@@ -14,6 +15,7 @@
 #include "hw/memcard.h"
 #include "hw/pad.h"
 #include "hw/sio.h"
+#include "hw/spu.h"
 #include "hw/timers.h"
 #include "mem/bus.h"
 
@@ -49,6 +51,7 @@ public:
     Irq& irq() { return irq_; }
     Gpu& gpu() { return gpu_; }
     Cdrom& cdrom() { return cdrom_; }
+    Spu& spu() { return spu_; }
 
     // The disc in the drive from reset on (#87); nullptr or never called: none.
     void insert_disc(std::unique_ptr<Disc> disc) { cdrom_.insert(std::move(disc)); }
@@ -70,6 +73,7 @@ private:
     Timers timers_;
     Gpu gpu_;
     Cdrom cdrom_;
+    Spu spu_;
     Dma dma_;
     Sio sio_;
     Pad pad_;

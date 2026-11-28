@@ -6,11 +6,16 @@
 //
 // An INT waits for the last one to be acknowledged, and so does everything after it: a new
 // command's first response, a second response, the next sector.
+//
+// Its audio (#90, ADR 0017): Play's CD-DA sectors and XA-ADPCM sectors, through the volume
+// matrix and Mute, go to the SPU's CD input.
 #pragma once
 
 #include "disc/disc.h"
 #include "hw/dma.h"
 #include "hw/irq.h"
+#include "hw/spu.h"
+#include "hw/xa.h"
 
 #include <array>
 #include <cstdint>
@@ -45,6 +50,7 @@ public:
     // nullptr: no disc. shortcut: the lid never opens, so a disc is only inserted at reset.
     void insert(std::unique_ptr<Disc> disc);
     const Disc* disc() const { return disc_.get(); }
+    void connect(Spu* spu) { spu_ = spu; }  // where its audio goes; nullptr: nowhere
 
     // The ports at `bytes` (see IoDevices). A 16-bit read of 1F801802h is two data bytes.
     uint32_t read(uint32_t bytes);
@@ -69,12 +75,15 @@ private:
     void error(uint8_t code) { respond(5, {static_cast<uint8_t>(stat() | 1), code}); }
     void execute(uint64_t t);  // the command's first response at cycle t
     void finish();             // its second
-    void sector(uint64_t t);   // the next sector read or played
+    void sector(uint64_t t, uint64_t due);  // the next sector read or played, due at `due`
+    void play(uint32_t lba);                // a sector's CD-DA to the SPU
+    void audio(int16_t left, int16_t right, bool xa);  // one 44100 Hz frame to the SPU
     void stop_reading(State to);
     uint64_t sector_period() const { return mode_ & 0x80 ? kSectorDouble : kSectorSingle; }
     bool irq_line() const { return mask_ & flags_ & 0x1F; }
 
     Irq& irq_;
+    Spu* spu_ = nullptr;
     Bus::LogFn log_;
     void* user_;
     bool read_failed_ = false;  // logged once
@@ -96,6 +105,13 @@ private:
     uint32_t setloc_ = 0, pos_ = 0;  // Setloc's LBA; the next sector to read or play
     uint32_t loc_ = 0;               // the head: the sector last read or playing, for GetlocP
     uint32_t play_end_ = 0;          // the end of the track playing, for AutoPause
+
+    // The audio volume matrix (psx-spx ATV0-ATV3: L to L, L to R, R to R, R to L): as applied,
+    // and as written until ADPCTL bit 5 applies it. 80h is unity.
+    std::array<uint8_t, 4> atv_{0x80, 0, 0x80, 0}, atv_next_{0x80, 0, 0x80, 0};
+    bool muted_ = false, xa_muted_ = false;  // Mute, and ADPCTL bit 0
+    XaDecoder xa_;
+    std::vector<int16_t> xa_frames_;
 
     std::array<uint8_t, kRawSectorBytes> sector_{};  // the last sector delivered with INT1
     bool have_sector_ = false;

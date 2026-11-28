@@ -119,8 +119,14 @@ void Cdrom::write_port(uint32_t port, uint8_t v, uint64_t now) {
         const bool pending = flags_ & 7;
         flags_ &= static_cast<uint8_t>(~(v & 0x1F));
         if (pending && !(flags_ & 7)) ready_ = now + kAfterAck;
+    } else if (bank_ == 2 && port >= 2) {  // ATV0 (L to L), ATV1 (L to R)
+        atv_next_[port - 2] = v;
+    } else if (bank_ == 3 && port <= 2) {  // ATV2 (R to R), ATV3 (R to L)
+        atv_next_[port + 1] = v;
+    } else if (bank_ == 3) {  // ADPCTL: bit 0 mutes XA-ADPCM, bit 5 applies ATV0-ATV3
+        xa_muted_ = v & 1;
+        if (v & 0x20) atv_ = atv_next_;
     }
-    // shortcut: the other ports set audio volumes and XA-ADPCM, which wait for the SPU (#90).
     if (!was && irq_line()) irq_.raise(IrqLine::Cdrom);
 }
 
@@ -149,8 +155,9 @@ void Cdrom::run(uint64_t now) {
             second_due_ = kNever;
             finish();
         } else {
+            const uint64_t due = sector_due_;
             sector_due_ = kNever;
-            sector(at);
+            sector(at, due);
         }
     }
 }
@@ -211,7 +218,7 @@ void Cdrom::execute(uint64_t t) {
             const Track* tr = disc_->track_at(pos_);
             play_end_ = tr ? tr->end : disc_->sectors();
             state_ = State::Play;
-            // shortcut: no CD-DA output (#90) and no report packets; the position moves.
+            // shortcut: no report packets.
             sector_due_ = head_ready(moved) + sector_period();
             seeking_ = false;  // stat shows the play bit
             return respond(3, {s});
@@ -245,7 +252,9 @@ void Cdrom::execute(uint64_t t) {
             motor_ = disc_ != nullptr;
             second(kSeek);
             return respond(3, {stat()});
-        case 0x0B: case 0x0C: return respond(3, {s});  // Mute, Demute. shortcut: no audio yet (#90)
+        case 0x0B: case 0x0C:  // Mute, Demute: CD-DA and XA-ADPCM
+            muted_ = c == 0x0B;
+            return respond(3, {s});
         case 0x0D:  // Setfilter file channel
             file_ = p[0];
             channel_ = p[1];
@@ -311,14 +320,43 @@ void Cdrom::finish() {
     respond(2, {stat()});
 }
 
-void Cdrom::sector(uint64_t t) {
+// The drive's volume matrix and Mute, then the SPU (psx-spx ATV0-ATV3: 80h is unity, and
+// the sum saturates).
+void Cdrom::audio(int16_t left, int16_t right, bool xa) {
+    if (!spu_) return;
+    if (muted_ || (xa && xa_muted_)) left = right = 0;  // psx-spx: still sent, at volume 0
+    const auto mix = [](int32_t a, uint8_t va, int32_t b, uint8_t vb) {
+        return static_cast<int16_t>(std::clamp((a * va + b * vb) >> 7, -0x8000, 0x7FFF));
+    };
+    spu_->cd_input(mix(left, atv_[0], right, atv_[3]), mix(left, atv_[1], right, atv_[2]));
+}
+
+// A sector's 588 stereo frames; a data track plays as silence (psx-spx).
+void Cdrom::play(uint32_t lba) {
+    std::array<uint8_t, kRawSectorBytes> raw{};
+    const Track* tr = disc_->track_at(lba);
+    std::string err;
+    if (tr && tr->type == TrackType::Audio && !disc_->read_raw(lba, raw.data(), &err)) {
+        if (log_ && !read_failed_) log_(user_, ("cdrom: sector " + std::to_string(lba) + ": " + err).c_str());
+        read_failed_ = true;
+        raw.fill(0);
+    }
+    for (uint32_t i = 0; i < kRawSectorBytes; i += 4) {
+        audio(static_cast<int16_t>(raw[i] | raw[i + 1] << 8), static_cast<int16_t>(raw[i + 2] | raw[i + 3] << 8), false);
+    }
+}
+
+void Cdrom::sector(uint64_t t, uint64_t due) {
     if (state_ == State::Play) {
+        play(pos_);
         loc_ = ++pos_;
         if (pos_ >= disc_->sectors() || ((mode_ & 0x02) && pos_ >= play_end_)) {  // the end, or AutoPause
             stop_reading(State::Idle);
             return respond(4, {stat()});
         }
-        sector_due_ = t + sector_period();
+        // From when it was due, not when it came: a sector held back by an unacknowledged INT
+        // doesn't delay the ones after it, so the CD audio keeps its pace.
+        sector_due_ = due + sector_period();
         return;
     }
     seeking_ = false;
@@ -338,9 +376,18 @@ void Cdrom::sector(uint64_t t) {
     }
     ++pos_;
     sector_due_ = t + sector_period();
-    // shortcut: with XA-ADPCM on, a Mode 2 audio sector goes to the SPU, which waits for #90:
-    // it's skipped, Setfilter or not.
-    if ((mode_ & 0x40) && raw[15] == 2 && (raw[18] & 0x04)) return;
+    // psx-spx "Data/ADPCM Sector Filtering/Delivery": with XA-ADPCM on, a Mode 2 audio
+    // real-time sector (of Setfilter's file and channel, with the filter on) goes to the SPU.
+    // With the filter on, such a sector never goes to the CPU.
+    // shortcut: no second delivery attempt; INTs wait for their acknowledge instead.
+    const bool xa = raw[15] == 2 && (raw[18] & 0x44) == 0x44, filter = mode_ & 0x08;
+    if (xa && (mode_ & 0x40) && (!filter || (raw[16] == file_ && raw[17] == channel_))) {
+        xa_frames_.clear();
+        xa_.decode(raw.data(), &xa_frames_);
+        for (size_t i = 0; i < xa_frames_.size(); i += 2) audio(xa_frames_[i], xa_frames_[i + 1], true);
+        return;
+    }
+    if (xa && filter) return;
     sector_ = raw;
     have_sector_ = true;
     respond(1, {stat()});

@@ -1,10 +1,10 @@
-// ps1_shot [--disc <dump.cue>] <bios.bin> <frames> <out.ppm> (#86, #87): runs a BIOS image on
+// ps1_shot [--disc <dump.cue>] [--wav <out.wav>] <bios.bin> <frames> <out.ppm> (#86, #87, #90): runs a BIOS image on
 // the bare system for that many frames (to each VBlank) and writes the GPU's display as a PPM,
 // printing its size and its golden hash (FNV-1a 64 of the RGBA8 pixels, as anqa_run --golden
 // prints). With --disc the dump is in the drive, and the frame where the CPU first runs its
-// boot EXE is printed.
+// boot EXE is printed. With --wav the SPU's output is written as a 44100 Hz stereo WAV.
 // A real BIOS's screen is Sony's and a game's is its publisher's: keep the image local, never
-// commit or post it.
+// commit or post it. The same goes for its sound.
 #include "disc/boot.h"
 #include "golden.h"
 #include "system.h"
@@ -20,14 +20,14 @@
 #include <vector>
 
 int main(int argc, char** argv) {
-    const char* cue = nullptr;
-    if (argc == 6 && std::strcmp(argv[1], "--disc") == 0) {
-        cue = argv[2];
+    const char *cue = nullptr, *wav = nullptr;
+    while (argc >= 6 && (std::strcmp(argv[1], "--disc") == 0 || std::strcmp(argv[1], "--wav") == 0)) {
+        (argv[1][2] == 'd' ? cue : wav) = argv[2];
         argv += 2;
         argc -= 2;
     }
     if (argc != 4) {
-        std::fprintf(stderr, "usage: ps1_shot [--disc <dump.cue>] <bios.bin> <frames> <out.ppm>\n");
+        std::fprintf(stderr, "usage: ps1_shot [--disc <dump.cue>] [--wav <out.wav>] <bios.bin> <frames> <out.ppm>\n");
         return 2;
     }
     std::ifstream in(argv[1], std::ios::binary);
@@ -54,8 +54,12 @@ int main(int argc, char** argv) {
     }
     const long frames = std::strtol(argv[2], nullptr, 10);
     bool booted = false;
+    std::vector<int16_t> sound;
     for (long n = 1; n <= frames; ++n) {
         sys.run_frame();
+        std::vector<int16_t>& made = sys.spu().output();
+        if (wav) sound.insert(sound.end(), made.begin(), made.end());
+        made.clear();
         const auto word = [&](uint32_t addr) {
             uint32_t v = 0;
             sys.bus().read32(addr, &v);
@@ -67,6 +71,30 @@ int main(int argc, char** argv) {
         }
     }
     if (exe && !booted) std::printf("ps1_shot: the boot EXE didn't run, pc 0x%08x\n", sys.cpu().state().pc);
+
+    if (wav) {  // a canonical 16-bit PCM WAV, little-endian like the host
+        std::ofstream f(wav, std::ios::binary);
+        const auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+        const auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+        const uint32_t bytes = static_cast<uint32_t>(sound.size() * 2);
+        f.write("RIFF", 4);
+        u32(36 + bytes);
+        f.write("WAVEfmt ", 8);
+        u32(16);
+        u16(1);  // PCM
+        u16(2);
+        u32(44100);
+        u32(44100 * 4);
+        u16(4);
+        u16(16);
+        f.write("data", 4);
+        u32(bytes);
+        f.write(reinterpret_cast<const char*>(sound.data()), bytes);
+        if (!f) {
+            std::fprintf(stderr, "ps1_shot: can't write %s\n", wav);
+            return 1;
+        }
+    }
 
     const anqa::ps1::Gpu& gpu = sys.gpu();
     const uint32_t w = gpu.display_width(), h = gpu.display_height();

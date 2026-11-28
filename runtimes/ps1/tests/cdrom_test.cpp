@@ -1,13 +1,17 @@
 // The CD-ROM controller (#87) through the bus, on synthetic discs built in memory (never game
 // data): a 30-sector Mode 2 data track whose user bytes say which sector they are (sector 20
 // is an XA audio sector), then two audio tracks with 2-second pregaps, as in the owner's
-// Ridge Racer CUE. Every INT is checked on its exact cycle and not one before.
+// Ridge Racer CUE. Every INT is checked on its exact cycle and not one before. The audio the
+// drive sends the SPU (#90) is checked at the SPU's output, frame by frame.
 #include "check.h"
 #include "synth_disc.h"
 #include "system.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <initializer_list>
+#include <utility>
 
 using namespace anqa::ps1;
 using namespace anqa::ps1::synth;
@@ -93,6 +97,17 @@ struct Rig {
         return r;
     }
     bool irq2() { return sys.irq().read(Irq::kStat) & 4; }
+    // The SPU's CD input on at 7FFFh, the main volume 7FFEh (3FFFh, direct).
+    void spu_on() {
+        Bus& bus = sys.bus();
+        bus.write16(0x1F801DAA, 0xC001);
+        for (uint32_t port : {0x1F801DB0u, 0x1F801DB2u}) bus.write16(port, 0x7FFF);
+        for (uint32_t port : {0x1F801D80u, 0x1F801D82u}) bus.write16(port, 0x3FFF);
+    }
+    const std::vector<int16_t>& sound() { return sys.spu().output(); }
+    bool silent(size_t from, size_t to) {  // frames [from, to) of the SPU's output
+        return std::all_of(sound().begin() + 2 * from, sound().begin() + 2 * to, [](int16_t v) { return v == 0; });
+    }
 
     // Runs to cycle `at`: no INT before it, INT `type` there. Returns its response, and
     // acknowledges it unless `keep`.
@@ -327,6 +342,108 @@ void test_xa_sector() {
     CHECK_BYTES(r.call(__LINE__, 0x10), {0x00, 0x02, 0x20, 0x02, 0x00, 0x00, 0x64, 0x00});
 }
 
+// XA-ADPCM sectors reach the SPU: with the filter on only Setfilter's file and channel, and
+// never the CPU. ADPCTL bit 0 mutes XA.
+void test_xa_audio() {
+    for (const auto [file, channel] : {std::pair<uint8_t, uint8_t>{0, 0}, {1, 0}, {0, 1}}) {
+        Rig r(Kind::Data);
+        r.spu_on();
+        CHECK_BYTES(r.call(__LINE__, 0x0D, {file, channel}), {0x02});
+        CHECK_BYTES(r.call(__LINE__, 0x0E, {0x48}), {0x02});  // XA-ADPCM and its filter
+        const uint64_t t = r.start_read(__LINE__, kXaSector - 1) + P;
+        CHECK_BYTES(r.expect(__LINE__, t, 1), {0x22});
+        CHECK_BYTES(r.expect(__LINE__, t + 2 * P, 1), {0x22});  // sector 21: 20 went to the SPU or nowhere
+        CHECK_EQ(r.silent(0, r.sound().size() / 2), file != 0 || channel != 0);
+    }
+    Rig m(Kind::Data);
+    m.spu_on();
+    m.out(0, 3);
+    m.out(3, 0x01);  // XA muted
+    m.out(0, 0);
+    CHECK_BYTES(m.call(__LINE__, 0x0E, {0x40}), {0x02});
+    const uint64_t t = m.start_read(__LINE__, kXaSector - 1) + P;
+    CHECK_BYTES(m.expect(__LINE__, t, 1), {0x22});
+    CHECK_BYTES(m.expect(__LINE__, t + 2 * P, 1), {0x22});
+    CHECK(m.silent(0, m.sound().size() / 2));
+}
+
+// The first SPU frame made after CPU cycle `at`.
+size_t frame(uint64_t at) { return static_cast<size_t>(at / Spu::kCyclesPerSample); }
+
+// The drive's volume matrix: ATV0 (L to L), ATV1 (L to R), ATV2 (R to R), ATV3 (R to L).
+using Atv = std::array<int32_t, 4>;
+constexpr Atv kUnity = {0x80, 0, 0x80, 0};
+
+// A CD-DA sector's 588 frames at the SPU's output from frame `f`, through the volume matrix
+// (psx-spx: 80h is unity) and the SPU's CD and main volumes.
+void check_sector(int line, const std::vector<int16_t>& out, size_t f, const Bytes& sector, const Atv& atv) {
+    const auto spu = [](int32_t x) { return (std::clamp(x >> 7, -0x8000, 0x7FFF) * 0x7FFF >> 15) * 0x7FFE >> 15; };
+    for (uint32_t i = 0; i < 588; ++i) {
+        const int32_t sl = static_cast<int16_t>(sector[4 * i] | sector[4 * i + 1] << 8);
+        const int32_t sr = static_cast<int16_t>(sector[4 * i + 2] | sector[4 * i + 3] << 8);
+        const int32_t l = sl * atv[0] + sr * atv[3], r = sl * atv[1] + sr * atv[2];
+        if (out.size() < 2 * (f + i + 1) || out[2 * (f + i)] != spu(l) || out[2 * (f + i) + 1] != spu(r)) {
+            std::fprintf(stderr, "cdrom_test.cpp:%d: frame %u of the sector is wrong\n", line, i);
+            CHECK(false);
+            return;
+        }
+    }
+}
+
+// Play sends each sector's CD-DA to the SPU as it plays, through Mute and the volume matrix.
+// Commands go right after a sector, so no INT holds one back.
+void test_cd_audio() {
+    Rig r(Kind::Audio);
+    r.spu_on();
+    CHECK_BYTES(r.call(__LINE__, 0x03, {0x01}), {0x02});
+    const uint64_t t0 = r.now() + Cdrom::kSeek + P;  // sector k plays at t0 + k P
+    r.sys.run(t0 + 2 * P + 1 - r.now());
+    CHECK(r.silent(0, frame(t0)));
+    check_sector(__LINE__, r.sound(), frame(t0), audio_sector(1, 0), kUnity);
+    check_sector(__LINE__, r.sound(), frame(t0 + P), audio_sector(1, 1), kUnity);
+
+    CHECK_BYTES(r.call(__LINE__, 0x0B), {0x82});  // Mute: sector 3 is sent silent
+    r.sys.run(t0 + 4 * P + 1 - r.now());
+    check_sector(__LINE__, r.sound(), frame(t0 + 2 * P), audio_sector(1, 2), kUnity);
+    CHECK(r.silent(frame(t0 + 3 * P), frame(t0 + 4 * P)));
+
+    const Atv atv = {0x00, 0x80, 0x00, 0x40};  // left to the right; the right, halved, to the left
+    r.out(0, 2);
+    r.out(2, atv[0]);
+    r.out(3, atv[1]);
+    r.out(0, 3);
+    r.out(1, atv[2]);
+    r.out(2, atv[3]);
+    r.out(3, 0x00);  // ADPCTL: the matrix isn't applied yet
+    r.out(0, 0);
+    CHECK_BYTES(r.call(__LINE__, 0x0C), {0x82});  // Demute
+    r.sys.run(t0 + 6 * P + 1 - r.now());
+    check_sector(__LINE__, r.sound(), frame(t0 + 5 * P), audio_sector(1, 5), kUnity);
+    r.out(0, 3);
+    r.out(3, 0x20);  // ADPCTL: apply
+    r.out(0, 0);
+    r.sys.run(t0 + 8 * P + 1 - r.now());
+    check_sector(__LINE__, r.sound(), frame(t0 + 7 * P), audio_sector(1, 7), atv);
+
+    // An INT left unacknowledged holds sector 9 back, but the head keeps its pace: 10, 11
+    // and 12 come on time.
+    r.send(0x01);
+    r.expect(__LINE__, r.now() + Cdrom::kAckMotorOn, 3, true);  // Getstat's INT3, kept
+    r.sys.run(t0 + 9 * P + P / 2 - r.now());
+    r.ack();
+    r.sys.run(t0 + 12 * P + 1 - r.now());
+    CHECK_BYTES(r.call(__LINE__, 0x11), {0x01, 0x01, 0x00, 0x00, 0x13, 0x00, 0x02, 0x13});  // GetlocP: LBA 13
+
+    // A data track plays as silence, though the head moves on.
+    Rig d(Kind::Data);
+    d.spu_on();
+    CHECK_BYTES(d.call(__LINE__, 0x02, {0x00, 0x02, 0x00}), {0x02});
+    CHECK_BYTES(d.call(__LINE__, 0x03), {0x02});
+    d.sys.run(Cdrom::kSeek + 3 * P);
+    CHECK_BYTES(d.call(__LINE__, 0x11), {0x01, 0x01, 0x00, 0x00, 0x03, 0x00, 0x02, 0x03});  // GetlocP: LBA 3
+    CHECK(d.silent(0, d.sound().size() / 2));
+}
+
 void test_dma() {
     Rig r(Kind::Data);
     CHECK_BYTES(r.call(__LINE__, 0x0E, {0x00}), {0x02});
@@ -482,6 +599,8 @@ int main() {
     test_read();
     test_whole_sectors_and_speed();
     test_xa_sector();
+    test_xa_audio();
+    test_cd_audio();
     test_dma();
     test_toc_and_seek();
     test_play();
