@@ -110,7 +110,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] CD-ROM controller. The BIOS boots Ridge Racer in the interpreter
 - [x] Pads and memory cards
 - [x] GTE: every command, FLAG, the UNR division and the register quirks (ADR 0015)
-- [ ] SPU and CD audio
+- [x] SPU and CD audio
 - [ ] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter
 - [ ] Ridge Racer game pack (built in games-private): boot, menu, race
 - [ ] Later in the phase or after: our own BIOS replacement, MDEC, XA

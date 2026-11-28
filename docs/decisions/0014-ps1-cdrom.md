@@ -48,8 +48,9 @@ None: no new dependency.
 - SCPH1001 boots Ridge Racer (USA): its EXE runs from frame 581 on Linux. The game then needs
   the GTE (#89) to draw.
 - **Shortcuts**, each marked `shortcut:` in the code:
-  - no CD-DA or XA-ADPCM output (#90): Play only moves the head; XA audio sectors are
-    skipped, Setfilter or not; the volume and ADPCM ports are ignored;
+  - no CD-DA or XA-ADPCM output: Play only moves the head; XA audio sectors are
+    skipped, Setfilter or not; the volume and ADPCM ports are ignored. Replaced by #90
+    (ADR 0017): Play sends CD-DA and XA sectors go to the SPU, through the volume matrix;
   - no report packets during Play;
   - ReadS reads like ReadN;
   - the busy bit is always 0;

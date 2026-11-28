@@ -67,7 +67,7 @@ add_test(NAME ps1_gte_test COMMAND ps1_gte_test)
 
 # The devices and the system that runs them with the CPU (#85).
 add_library(anqa_ps1_system STATIC system.cpp hw/timers.cpp hw/dma.cpp hw/cdrom.cpp hw/sio.cpp hw/memcard.cpp
-  gpu/gpu.cpp gpu/raster.cpp)
+  hw/spu.cpp hw/xa.cpp gpu/gpu.cpp gpu/raster.cpp)
 target_link_libraries(anqa_ps1_system PUBLIC anqa_ps1_interp anqa_ps1_disc)
 target_compile_options(anqa_ps1_system PRIVATE -Wall -Wextra -Werror)
 set_target_properties(anqa_ps1_system PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -94,6 +94,13 @@ target_include_directories(ps1_cdrom_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests
 target_link_libraries(ps1_cdrom_test PRIVATE anqa_ps1_system)
 target_compile_options(ps1_cdrom_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME ps1_cdrom_test COMMAND ps1_cdrom_test)
+
+# The SPU and CD audio (#90): voices, envelopes, reverb, transfers, XA-ADPCM and CD-DA mixing.
+add_executable(ps1_spu_test tests/spu_test.cpp)
+target_include_directories(ps1_spu_test PRIVATE ${CMAKE_SOURCE_DIR}/host/tests)  # check.h
+target_link_libraries(ps1_spu_test PRIVATE anqa_ps1_system)
+target_compile_options(ps1_spu_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME ps1_spu_test COMMAND ps1_spu_test)
 
 # The pads and memory cards (#88): SIO0's ports, the protocols, IRQ 7 and the input mapping.
 add_executable(ps1_pad_test tests/pad_test.cpp)
