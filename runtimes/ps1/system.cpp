@@ -7,10 +7,12 @@
 namespace anqa::ps1 {
 
 System::System(LogFn log, void* user, LogFn info)
-    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), dma_(bus_, irq_, log, user), sio_(irq_) {
+    : bus_(log, user), cpu_(bus_, log, user), timers_(irq_), gpu_(irq_, info ? info : log, user), cdrom_(irq_, log, user), spu_(irq_), dma_(bus_, irq_, log, user), sio_(irq_) {
     bus_.set_devices(this);
     dma_.connect(Dma::Gpu, &gpu_);
     dma_.connect(Dma::Cdrom, &cdrom_);
+    dma_.connect(Dma::Spu, &spu_);
+    cdrom_.connect(&spu_);
     sio_.connect(0, &pad_, &card_);
     video(false);
 }
@@ -44,6 +46,7 @@ void System::run_until(uint64_t cycle) {
         const uint64_t stop =
             std::min({cycle, next_video_, timers_.next_event(now()), cdrom_.next_event(), sio_.next_event()});
         if (stop > now()) cpu_.run(stop - now());
+        spu_.sync(now());  // before the drive's audio for now arrives
         cdrom_.run(now());
         sio_.sync(now());
         video(true);
@@ -65,6 +68,9 @@ bool System::io_read(uint32_t reg, uint32_t* v, uint32_t bytes) {
         update_interrupt();  // counting up to now may have raised an IRQ
     } else if (Dma::claims(reg)) {
         *v = dma_.read(reg);
+    } else if (Spu::claims(reg)) {
+        spu_.sync(now());
+        *v = spu_.read(reg, bytes);
     } else if (Gpu::claims(reg)) {
         *v = gpu_.read(reg);
     } else if (Cdrom::claims(reg)) {
@@ -86,7 +92,11 @@ bool System::io_write(uint32_t reg, uint32_t v, uint32_t bytes) {
         timers_.write(reg, v, bytes, now());
         cpu_.stop();  // the timer's next IRQ may have moved: end the slice and look again
     } else if (Dma::claims(reg)) {
+        spu_.sync(now());  // a transfer to or from sound RAM happens now
         dma_.write(reg, v, bytes);
+    } else if (Spu::claims(reg)) {
+        spu_.sync(now());
+        spu_.write(reg, v, bytes);
     } else if (Gpu::claims(reg)) {
         gpu_.write(reg, v);
         if (gpu_.dot_divider() != dot_divider_) {  // GP1(08h) changed the width: timer 0's dot clock

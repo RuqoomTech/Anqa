@@ -1,8 +1,8 @@
 // The PS1 runtime (#83, #84, #85, ADR 0011), platform "ps1": libanqa_runtime_ps1.so. It loads
 // the user's BIOS from the imports root and runs the system (CPU, interrupts, timers, DMA) at
 // the PS1's frame rate, and shows the GPU's display (#86, ADR 0013). The user's disc dump, if
-// there is one, goes in the CD-ROM drive (#87, ADR 0014). It reaches the device only through
-// phal_api.
+// there is one, goes in the CD-ROM drive (#87, ADR 0014). The SPU's samples go to phal audio
+// (#90, ADR 0017). It reaches the device only through phal_api.
 #include "disc/boot.h"
 #include "disc/cue.h"
 #include "disc/disc.h"
@@ -39,6 +39,8 @@ constexpr double kFrameNs = 1e9 * anqa::ps1::kLines * anqa::ps1::kVideoPerLine /
 constexpr double kCpuHz = 33868800.0;  // the CPU clock, 44100 Hz * 768
 constexpr double kFrameCycles = kFrameNs * kCpuHz / 1e9;
 constexpr double kMaxDue = 2 * kFrameCycles;  // a host frame that far behind drops the rest
+constexpr uint32_t kAudioRate = 44100;           // the SPU's
+constexpr uint32_t kMaxQueued = kAudioRate / 10;  // more than 100 ms queued: the frame's samples are dropped
 
 const phal_api* host;
 std::unique_ptr<System> ps1;
@@ -48,6 +50,9 @@ double due;      // PS1 cycles owed, the fraction carried over
 std::optional<BootExe> boot_exe;  // the disc's, until the CPU is seen running it
 phal_file* card_file;  // nullptr: the card lives in memory only, or there is none
 bool card_failed;      // a write to card_file failed (logged once)
+bool audio_on;         // audio_open succeeded
+std::vector<float> audio_buf;
+uint64_t audio_frames;  // queued since load, for the shutdown summary
 
 void log_bus(void*, const char* message) { phal_logf(host, PHAL_LOG_WARN, "ps1 %s", message); }
 void log_info(void*, const char* message) { phal_logf(host, PHAL_LOG_INFO, "ps1 %s", message); }
@@ -387,6 +392,30 @@ void save_card() {
     }
 }
 
+// Opens stereo output at the SPU's rate; without it the game runs silent.
+void open_audio() {
+    const int r = host->audio_open(kAudioRate, 2);
+    audio_on = r == PHAL_OK;
+    if (!audio_on) phal_logf(host, PHAL_LOG_INFO, "ps1: no audio output (error %d): running silent", r);
+}
+
+// Queues the samples the SPU made this host frame, unless enough are queued already.
+void play_audio() {
+    std::vector<int16_t>& samples = ps1->spu().output();
+    if (audio_on && !samples.empty() && host->audio_queued_frames() < kMaxQueued) {
+        audio_buf.resize(samples.size());
+        for (size_t i = 0; i < samples.size(); ++i) audio_buf[i] = samples[i] / 32768.0f;
+        const int r = host->audio_queue(audio_buf.data(), static_cast<uint32_t>(samples.size() / 2));
+        if (r == PHAL_OK) audio_frames += samples.size() / 2;
+        if (r != PHAL_OK) {
+            phal_logf(host, PHAL_LOG_ERROR, "ps1: audio_queue failed (error %d): running silent", r);
+            host->audio_close();
+            audio_on = false;
+        }
+    }
+    samples.clear();
+}
+
 // Every connected host pad drives port 1's pad.
 void read_pads() {
     uint16_t buttons = 0;
@@ -413,6 +442,8 @@ int p_load(const rt_manifest* manifest, const char* module_path) {
     if (r != PHAL_OK) return r;
     card_failed = false;
     load_card();
+    audio_frames = 0;
+    open_audio();
     started = false;
     due = kFrameCycles / 2;  // the first host frame runs half a PS1 frame, a 120 Hz frame's worth
     const phal_vulkan* pv = host->video_vulkan();
@@ -439,6 +470,7 @@ void run_due_cycles() {
 int p_run_frame() {
     read_pads();
     run_due_cycles();
+    play_audio();
     watch_boot();
     save_card();
     int r = screen_configure(ps1->gpu().display_width(), ps1->gpu().display_height());
@@ -454,6 +486,8 @@ int p_load_state(const void*, size_t) { return PHAL_ERR_UNSUPPORTED; }
 
 void p_shutdown() {
     screen_destroy();  // every end_frame waited for the GPU
+    if (audio_on) host->audio_close();
+    audio_on = false;
     if (card_file) {
         save_card();
         host->file_close(card_file);
@@ -468,6 +502,7 @@ void p_shutdown() {
                   static_cast<unsigned long long>(cpu.exceptions()), cpu.state().pc,
                   static_cast<unsigned long long>(ps1->gpu().gp0_words()),
                   static_cast<unsigned long long>(ps1->gpu().gp1_commands()));
+        phal_logf(host, PHAL_LOG_INFO, "ps1: %llu audio frames queued", static_cast<unsigned long long>(audio_frames));
     }
     ps1.reset();
     boot_exe.reset();
