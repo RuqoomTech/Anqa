@@ -113,7 +113,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] SPU and CD audio
 - [x] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter (ADR 0021)
 - [ ] Ridge Racer game pack (built in games-private): boot, menu, race
-- [x] Dumps read in place: the user picks one games folder on the phone, holding their dumps and BIOS; nothing is copied (ADR 0019, #110)
+- [x] Dumps read in place: the user picks one games folder on the phone, holding their dumps (zipped too, read inside the zip) and BIOS; nothing is copied or extracted (ADRs 0019 and 0020, #110)
 - [ ] Later in the phase or after: our own BIOS replacement (so no BIOS file is needed), MDEC, XA
 
 Prompt:

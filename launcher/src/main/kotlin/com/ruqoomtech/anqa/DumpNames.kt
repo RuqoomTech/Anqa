@@ -11,22 +11,26 @@ object DumpNames {
     // A file or folder in the games folder, as the document provider lists it.
     data class Entry(val name: String, val id: String, val isDir: Boolean = false, val size: Long = -1)
 
-    // A game's CUE sheet or a BIOS file, and the folder it is in (where a CUE's BINs are).
+    // A game (its CUE sheet, or a zip holding one) or a BIOS file, and the folder it is in
+    // (where a CUE's BINs are).
     data class Found(val name: String, val id: String, val dirId: String)
 
     class Library(val games: List<Found>, val bioses: List<Found>)
 
     fun isCue(name: String) = name.endsWith(".cue", ignoreCase = true)
 
-    // The CUE sheets and BIOS-sized files at the top of the folder and one level down (a game per
-    // subfolder, or a bios subfolder), each sorted by name. `list` gives a subfolder's entries.
+    fun isZip(name: String) = name.endsWith(".zip", ignoreCase = true)
+
+    // The CUE sheets, zips (each may hold a game; ADR 0020) and BIOS-sized files at the top of
+    // the folder and one level down (a game per subfolder, or a bios subfolder), each sorted by
+    // name. `list` gives a subfolder's entries.
     fun scan(rootId: String, top: List<Entry>, list: (String) -> List<Entry>): Library {
         val games = mutableListOf<Found>()
         val bioses = mutableListOf<Found>()
         fun add(dirId: String, entries: List<Entry>) {
             for (e in entries) {
                 if (e.isDir) continue
-                if (isCue(e.name)) games += Found(e.name, e.id, dirId)
+                if (isCue(e.name) || isZip(e.name)) games += Found(e.name, e.id, dirId)
                 else if (e.size == BIOS_BYTES) bioses += Found(e.name, e.id, dirId)
             }
         }

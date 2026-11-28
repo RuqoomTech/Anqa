@@ -46,6 +46,7 @@ class DumpNamesTest {
             DumpNames.Entry("Zed.bin", "zb", size = 300_000_000),
             DumpNames.Entry("scph.bin", "b1", size = DumpNames.BIOS_BYTES),
             DumpNames.Entry("notes.txt", "n", size = 10),
+            DumpNames.Entry("Mid (USA).ZIP", "m", size = 400_000_000),
             DumpNames.Entry("Racer", "d1", isDir = true),
             DumpNames.Entry("bios", "d2", isDir = true),
         )
@@ -57,7 +58,10 @@ class DumpNamesTest {
         val listed = mutableListOf<String>()
         val lib = DumpNames.scan("root", top) { listed += it; sub.getValue(it) }
         assertEquals(listOf("d1", "d2"), listed)  // one level down, not deeper
-        assertEquals(listOf(DumpNames.Found("Racer.CUE", "r", "d1"), DumpNames.Found("Zed.cue", "z", "root")), lib.games)
+        assertEquals(
+            listOf(DumpNames.Found("Mid (USA).ZIP", "m", "root"), DumpNames.Found("Racer.CUE", "r", "d1"), DumpNames.Found("Zed.cue", "z", "root")),
+            lib.games,
+        )
         assertEquals(listOf(DumpNames.Found("another.bin", "b2", "d2"), DumpNames.Found("scph.bin", "b1", "root")), lib.bioses)
     }
 
@@ -73,5 +77,7 @@ class DumpNamesTest {
         assertTrue(DumpNames.isCue("GAME.CUE"))
         assertFalse(DumpNames.isCue("Game.bin"))
         assertFalse(DumpNames.isCue("cue"))
+        assertTrue(DumpNames.isZip("Game (USA).zip"))
+        assertFalse(DumpNames.isZip("Game.7z"))
     }
 }

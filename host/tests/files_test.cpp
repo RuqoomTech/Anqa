@@ -6,7 +6,8 @@
 //   outside.txt
 // Checks reading, writing, listing, read-only roots, per-game saves, refused paths and
 // symlinks, error codes, one handle shared by several threads, switching a root while
-// other threads use files, and a root whose files come from a callback (ADR 0019).
+// other threads use files, and a root whose files come from a callback (ADR 0019), whole or
+// zip entries (ADR 0020).
 #include "anqa_host.h"
 #include "check.h"
 
@@ -28,6 +29,10 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#ifdef ANQA_HAVE_ZLIB
+#include <zlib.h>  // makes the deflated entries the test reads
+#endif
 
 namespace fs = std::filesystem;
 
@@ -346,13 +351,21 @@ void check_root_switch() {
 struct OpenerLog {
     int calls = 0;
     int last_fd = -1;
+    anqa_root_file entry{};  // what "entry" gives, on the fd of `entry_file`
+    std::string entry_file;
 };
 
-int test_opener(void* user, const char* path) {
+int test_opener(void* user, const char* path, anqa_root_file* out) {
     auto* log = static_cast<OpenerLog*>(user);
     ++log->calls;
     const std::string p = path;
     int fd = PHAL_ERR_NOT_FOUND;
+    if (p == "entry") {
+        *out = log->entry;
+        out->fd = fd = open(log->entry_file.c_str(), O_RDONLY | O_CLOEXEC);
+        log->last_fd = fd;
+        return fd < 0 ? PHAL_ERR_IO : PHAL_OK;
+    }
     if (p == "dump.iso") fd = open((base / "imports/dump.iso").c_str(), O_RDONLY | O_CLOEXEC);
     else if (p == "sub/inner.txt") fd = open((base / "data/sub/inner.txt").c_str(), O_RDONLY | O_CLOEXEC);
     else if (p == "dir") fd = open((base / "data").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -365,7 +378,9 @@ int test_opener(void* user, const char* path) {
     } else if (p == "denied") fd = PHAL_ERR_DENIED;
     else if (p == "odd") fd = -100;  // not a PHAL_ERR_*
     log->last_fd = fd;
-    return fd;
+    if (fd < 0) return fd;
+    *out = {fd, ANQA_FILE_WHOLE, 0, 0, 0};
+    return PHAL_OK;
 }
 
 bool fd_open(int fd) { return fcntl(fd, F_GETFD) != -1; }
@@ -413,6 +428,126 @@ void check_opener() {
     CHECK_EQ(read_all(PHAL_ROOT_IMPORTS, "dump.iso"), std::string("DUMP"));
 }
 
+// Bytes that deflate into many blocks, some runs and some noise, so seek points fall at block
+// boundaries in the middle of bytes too.
+std::string test_bytes(std::size_t n) {
+    std::string out(n, '\0');
+    uint32_t x = 12345;
+    for (std::size_t i = 0; i < n; ++i) {
+        x = x * 1103515245u + 12345u;
+        out[i] = static_cast<char>(((i >> 12) & 1) ? (x >> 24) : (i / 97) & 0xff);
+    }
+    return out;
+}
+
+// Reads `size` bytes at `offset` through an open phal file, or "<error N>".
+std::string read_at(phal_file* f, uint64_t offset, std::size_t size) {
+    std::string text(size, '\0');
+    const int64_t n = api->file_read_at(f, offset, text.data(), size);
+    if (n < 0) return "<error " + std::to_string(n) + ">";
+    text.resize(static_cast<std::size_t>(n));
+    return text;
+}
+
+// Zip entries from an opener (ADR 0020): a stored entry is its bytes only, a deflated one reads
+// right at any offset, forward and back; damaged entries are refused.
+void check_zip_entries() {
+    OpenerLog log;
+    log.entry_file = (base / "cache/archive.zip").string();
+    CHECK_EQ(anqa_host_set_root_opener(PHAL_ROOT_IMPORTS, test_opener, &log), PHAL_OK);
+
+    const std::string plain = test_bytes(3u << 20);
+    std::string packed;
+#ifdef ANQA_HAVE_ZLIB
+    {
+        z_stream z{};
+        CHECK_EQ(deflateInit2(&z, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY), Z_OK);
+        packed.resize(deflateBound(&z, plain.size()));
+        z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(plain.data()));
+        z.avail_in = static_cast<uInt>(plain.size());
+        z.next_out = reinterpret_cast<Bytef*>(packed.data());
+        z.avail_out = static_cast<uInt>(packed.size());
+        CHECK_EQ(deflate(&z, Z_FINISH), Z_STREAM_END);
+        packed.resize(z.total_out);
+        deflateEnd(&z);
+    }
+#endif
+    const std::string head = "PK-ish header";
+    put_file(log.entry_file, head + "STORED" + packed + "tail");
+    const uint64_t at = head.size();
+
+    log.entry = {-1, ANQA_FILE_STORED, at, 6, 6};
+    phal_file* f = nullptr;
+    CHECK_EQ(api->file_open(PHAL_ROOT_IMPORTS, "entry", PHAL_OPEN_READ, &f), PHAL_OK);
+    if (f) {
+        CHECK_EQ(api->file_size(f), 6);
+        CHECK_EQ(read_at(f, 0, 100), std::string("STORED"));
+        CHECK_EQ(read_at(f, 3, 100), std::string("RED"));
+        CHECK_EQ(read_at(f, 6, 10), std::string());
+        CHECK_EQ(read_at(f, 1u << 20, 10), std::string());
+        api->file_close(f);
+    }
+    CHECK(!fd_open(log.last_fd));
+
+    // Damaged: sizes that disagree, an entry past the file's end, an unknown kind.
+    const uint64_t file_size = head.size() + 6 + packed.size() + 4;
+    for (const anqa_root_file& bad :
+         {anqa_root_file{-1, ANQA_FILE_STORED, at, 5, 6}, anqa_root_file{-1, ANQA_FILE_STORED, file_size - 3, 6, 6},
+          anqa_root_file{-1, ANQA_FILE_STORED, file_size + 1, 0, 0},
+          anqa_root_file{-1, ANQA_FILE_DEFLATED, at, file_size, 100}}) {
+        log.entry = bad;
+        CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "entry", PHAL_OPEN_READ), PHAL_ERR_IO);
+        CHECK(!fd_open(log.last_fd));
+    }
+    log.entry = {-1, 7, 0, 0, 0};
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "entry", PHAL_OPEN_READ), PHAL_ERR_INVALID);
+    CHECK(!fd_open(log.last_fd));
+
+    log.entry = {-1, ANQA_FILE_DEFLATED, at + 6, packed.size(), plain.size()};
+#ifndef ANQA_HAVE_ZLIB
+    CHECK_EQ(open_result(PHAL_ROOT_IMPORTS, "entry", PHAL_OPEN_READ), PHAL_ERR_UNSUPPORTED);
+    CHECK(!fd_open(log.last_fd));
+#else
+    f = nullptr;
+    CHECK_EQ(api->file_open(PHAL_ROOT_IMPORTS, "entry", PHAL_OPEN_READ, &f), PHAL_OK);
+    if (f) {
+        CHECK_EQ(api->file_size(f), static_cast<int64_t>(plain.size()));
+        CHECK(read_at(f, 0, plain.size()) == plain);  // once through: seek points kept
+        // Sector-sized reads out of order: back to a seek point, forward, back to the start.
+        for (const uint64_t off : {2900000u, 1048577u, 2352u * 900, 0u, 3000000u, 1500000u, 1500000u + 2352u}) {
+            const std::string got = read_at(f, off, 2352);
+            CHECK(got == plain.substr(off, 2352));
+        }
+        CHECK(read_at(f, plain.size() - 10, 100) == plain.substr(plain.size() - 10));
+        CHECK_EQ(read_at(f, plain.size(), 1), std::string());
+        // Several threads on one handle.
+        std::atomic<int> bad{0};
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t)
+            threads.emplace_back([&, t] {
+                for (uint64_t off = static_cast<uint64_t>(t) * 700001u; off + 4096 < plain.size(); off += 400009u)
+                    if (read_at(f, off, 4096) != plain.substr(off, 4096)) ++bad;
+            });
+        for (auto& th : threads) th.join();
+        CHECK_EQ(bad.load(), 0);
+        api->file_close(f);
+    }
+    CHECK(!fd_open(log.last_fd));
+
+    // Data cut short: the read fails, it doesn't return a short or wrong file.
+    log.entry = {-1, ANQA_FILE_DEFLATED, at + 6, packed.size() / 2, plain.size()};
+    f = nullptr;
+    CHECK_EQ(api->file_open(PHAL_ROOT_IMPORTS, "entry", PHAL_OPEN_READ, &f), PHAL_OK);
+    if (f) {
+        std::string all(plain.size(), '\0');
+        CHECK_EQ(api->file_read_at(f, 0, all.data(), all.size()), PHAL_ERR_IO);
+        CHECK(read_at(f, 0, 1000) == plain.substr(0, 1000));  // still fine before the cut
+        api->file_close(f);
+    }
+#endif
+    CHECK_EQ(set_root(PHAL_ROOT_IMPORTS, "imports"), PHAL_OK);
+}
+
 // Out of file descriptors is a resource limit, reported as NO_MEMORY rather than IO.
 void check_fd_limit() {
     const int next = open("/dev/null", O_RDONLY | O_CLOEXEC);  // the lowest free fd
@@ -449,6 +584,7 @@ int main() {
     check_threads();
     check_root_switch();
     check_opener();
+    check_zip_entries();
     check_fd_limit();
     for (int32_t root = 0; root < 4; ++root) anqa_host_set_root(root, nullptr);
     CHECK_EQ(open_result(PHAL_ROOT_DATA, "pack.bin", PHAL_OPEN_READ), PHAL_ERR_STATE);

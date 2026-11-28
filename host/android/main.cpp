@@ -18,6 +18,7 @@
 #include <dlfcn.h>
 #include <jni.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -38,10 +39,11 @@ std::string library_dir() {
 jclass g_dump_files = nullptr;
 jmethodID g_dump_open = nullptr;
 
-// The imports root: each file is one of the user's own documents, wherever it lives, opened by
-// DumpFiles.open and read in place. The path goes as UTF-8 bytes: a CUE sheet's names may not
-// be valid modified UTF-8, which NewStringUTF needs.
-int open_document(void*, const char* path) {
+// The imports root: each file is one of the user's own documents, wherever it lives, or an
+// entry in a zip among them (ADR 0020), opened by DumpFiles.open and read in place. The path goes
+// as UTF-8 bytes: a CUE sheet's names may not be valid modified UTF-8, which NewStringUTF needs.
+// DumpFiles.open answers {fd, kind, offset, packed size, size}, or {PHAL_ERR_*}.
+int open_document(void*, const char* path, anqa_root_file* out) {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());  // attaches this thread if needed
     if (!env) return PHAL_ERR_IO;
     const jsize len = static_cast<jsize>(std::strlen(path));
@@ -51,13 +53,24 @@ int open_document(void*, const char* path) {
         return PHAL_ERR_NO_MEMORY;
     }
     env->SetByteArrayRegion(bytes, 0, len, reinterpret_cast<const jbyte*>(path));
-    const jint fd = env->CallStaticIntMethod(g_dump_files, g_dump_open, bytes);
+    auto* result = static_cast<jlongArray>(env->CallStaticObjectMethod(g_dump_files, g_dump_open, bytes));
     env->DeleteLocalRef(bytes);
     if (env->ExceptionCheck()) {  // DumpFiles.open catches its own; this is a JNI failure
         env->ExceptionClear();
         return PHAL_ERR_IO;
     }
-    return fd;
+    jlong v[5] = {PHAL_ERR_IO, 0, 0, 0, 0};
+    const jsize n = result ? env->GetArrayLength(result) : 0;
+    if (n == 1 || n == 5) env->GetLongArrayRegion(result, 0, n, v);
+    if (result) env->DeleteLocalRef(result);
+    if (v[0] < 0) return v[0] >= PHAL_ERR_DEVICE_LOST ? static_cast<int>(v[0]) : PHAL_ERR_IO;
+    if (n != 5 || v[0] > INT32_MAX || v[1] < 0 || v[2] < 0 || v[3] < 0 || v[4] < 0) {
+        if (v[0] <= INT32_MAX) close(static_cast<int>(v[0]));  // ours to close: phal won't see it
+        return PHAL_ERR_IO;
+    }
+    *out = {static_cast<int32_t>(v[0]), static_cast<uint32_t>(v[1]), static_cast<uint64_t>(v[2]),
+            static_cast<uint64_t>(v[3]), static_cast<uint64_t>(v[4])};
+    return PHAL_OK;
 }
 
 // Sets the imports root to open_document; false if DumpFiles can't be found.
@@ -68,7 +81,7 @@ bool set_imports() {
     if (c) {
         g_dump_files = static_cast<jclass>(env->NewGlobalRef(c));
         env->DeleteLocalRef(c);
-        g_dump_open = env->GetStaticMethodID(g_dump_files, "open", "([B)I");
+        g_dump_open = env->GetStaticMethodID(g_dump_files, "open", "([B)[J");
     }
     if (env->ExceptionCheck()) env->ExceptionClear();
     return g_dump_files && g_dump_open &&

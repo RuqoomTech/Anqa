@@ -15,6 +15,7 @@
     <string name="no_bios">No BIOS file in the folder. Add your 512 KB BIOS file to it.</string>
     <string name="several_bios">Several BIOS files in the folder. Press Choose BIOS.</string>
     <string name="no_games">No games in the folder. Add a game\'s .cue and .bin files to it.</string>
+    <string name="no_game_in_zip">%1$s holds no .cue file, or isn\'t a zip the app can read.</string>
     <string name="several_games">Several games in the folder. Press Choose game.</string>
     <string name="folder_lost">Can\'t open the games folder any more. Choose it again.</string>
     <string name="bios_lost">The chosen BIOS file is no longer in the folder.</string>

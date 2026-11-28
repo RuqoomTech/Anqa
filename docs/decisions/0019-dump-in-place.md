@@ -19,8 +19,9 @@ phal (ADR 0014); only where the files come from changes.
   (`takePersistableUriPermission`), so it survives restarts and reboots, and releases the old
   grant when another folder replaces it. Nothing is copied. Framework APIs only (no AndroidX).
 - **What is in it.** The launcher scans the folder's top level and one level of subfolders (a
-  game per subfolder, or a `bios` subfolder): every `.cue` file is a game, and every file of
-  exactly 512 KiB a BIOS. When there is one of a kind it is taken; with several, the user picks
+  game per subfolder, or a `bios` subfolder): every `.cue` file is a game, so is every `.zip`
+  that holds one (read inside the zip, never extracted: ADR 0020), and every file of exactly
+  512 KiB is a BIOS. When there is one of a kind it is taken; with several, the user picks
   one from a list (Choose game, Choose BIOS). The choices are document ids in the folder, kept
   in `SharedPreferences`. Disc formats other than CUE/BIN (ISO and others) come with the
   runtimes that read them.
@@ -38,7 +39,7 @@ phal (ADR 0014); only where the files come from changes.
   `anqa_host_set_root` and the opener replace each other.
 - **Android.** `host/android/main.cpp` sets the imports root's opener to a JNI call into
   `DumpFiles.open`, which opens the document with `openFileDescriptor(uri, "r")` and hands its
-  fd to the host (`detachFd`). The class is looked up on SDL's main thread; other threads are
+  fd to the host (`detachFd`), with where the entry is for a zipped game. The class is looked up on SDL's main thread; other threads are
   attached by `SDL_GetAndroidJNIEnv`. Paths cross as UTF-8 bytes, not `NewStringUTF`.
 - **Lost access.** The launcher checks the folder and both choices each time it is shown. A
   folder whose grant is gone is forgotten, with a message to choose it again; a game or BIOS

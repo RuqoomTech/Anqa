@@ -15,6 +15,7 @@
     <string name="no_bios">لا يوجد ملف BIOS في المجلد. أضف إليه ملف BIOS الخاص بك (512 كيلوبايت).</string>
     <string name="several_bios">في المجلد عدة ملفات BIOS. اضغط «اختر BIOS».</string>
     <string name="no_games">لا توجد ألعاب في المجلد. أضف إليه ملفي ‎.cue و‎.bin الخاصين بلعبة.</string>
+    <string name="no_game_in_zip">لا يحتوي %1$s على ملف ‎.cue، أو أنه ملف zip لا يستطيع التطبيق قراءته.</string>
     <string name="several_games">في المجلد عدة ألعاب. اضغط «اختر اللعبة».</string>
     <string name="folder_lost">تعذّر فتح مجلد الألعاب. اختره مرة أخرى.</string>
     <string name="bios_lost">لم يعد ملف BIOS المختار في المجلد.</string>
