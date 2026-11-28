@@ -392,7 +392,8 @@ Snapshot run_program(const char* exe_path, const char* src_path, const ps1_modul
 
     Ps1 p;
     std::string err;
-    if (m && !p.sys.use_module(m, &err)) std::fprintf(stderr, "%s: module: %s\n", exe_path, err.c_str());
+    // Twice: a module replacing another must leave the bus stamping code pages.
+    if (m && !(p.sys.use_module(m, &err) && p.sys.use_module(m, &err))) std::fprintf(stderr, "%s: module: %s\n", exe_path, err.c_str());
     CHECK(!m || p.sys.recompiled());
     CpuState& s = p.sys.cpu().state();
     for (size_t i = 0x800; i < exe.size(); ++i) CHECK(p.sys.bus().write8(load + static_cast<uint32_t>(i - 0x800), exe[i]));

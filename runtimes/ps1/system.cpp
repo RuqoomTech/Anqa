@@ -56,6 +56,7 @@ void System::run_until(uint64_t cycle) {
 
 bool System::use_module(const ps1_module* m, std::string* err) {
     if (!Recompiled::check(m, err)) return false;
+    code_.reset();  // first: its destructor takes the code pages off the bus
     code_ = std::make_unique<Recompiled>(cpu_, bus_, m, log_, user_);
     return true;
 }
