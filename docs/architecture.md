@@ -51,7 +51,9 @@ Same format for every console. Template: `manifests/_template.toml`.
   decided in that console's ADR. PS1 has no SIMD.
 - **Missed code.** A game module covers the code its recompiler found. A jump to anything
   else runs in the runtime's own interpreter and is logged for the next pack build
-  (ADR 0011). BIOS code always runs in the interpreter and never enters a pack.
+  (ADR 0011). BIOS code always runs in the interpreter and never enters a pack. Code that
+  changed since it was recompiled runs there too: a module's functions carry the hash of the
+  words they came from (PS1: ADR 0021).
 - **Delivery.** Tester builds bundle every runtime and game pack in one APK. The store
   build uses Play Feature Delivery.
 
