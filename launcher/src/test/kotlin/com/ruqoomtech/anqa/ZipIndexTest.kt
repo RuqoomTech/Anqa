@@ -67,8 +67,10 @@ class ZipIndexTest {
 
     @Test
     fun afterAComment() {
-        val b = zip(comment = "x".repeat(5000))
-        assertEquals(3, ZipIndex.entries(b.size.toLong(), reader(b)).size)
+        for (comment in listOf("x".repeat(5000), "a fake end record: PK\u0005\u0006, then more than 22 bytes of comment after it")) {
+            val b = zip(comment = comment)
+            assertEquals(3, ZipIndex.entries(b.size.toLong(), reader(b)).size)
+        }
     }
 
     @Test

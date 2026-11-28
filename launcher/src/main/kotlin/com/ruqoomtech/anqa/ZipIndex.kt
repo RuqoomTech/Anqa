@@ -18,7 +18,10 @@ object ZipIndex {
         if (tailSize < 22) throw IOException("not a zip")
         val tail = ByteArray(tailSize)
         if (read(length - tailSize, tail) != tailSize) throw IOException("short read")
-        val end = (tailSize - 22 downTo 0).firstOrNull { u32(tail, it) == 0x06054b50L } ?: throw IOException("not a zip")
+        // The end record's comment runs to the file's end: that tells it from its bytes in a comment.
+        val end = (tailSize - 22 downTo 0).firstOrNull {
+            u32(tail, it) == 0x06054b50L && it + 22 + u16(tail, it + 20) == tailSize
+        } ?: throw IOException("not a zip")
         val count = u16(tail, end + 10)
         val dirSize = u32(tail, end + 12)
         val dirOffset = u32(tail, end + 16)

@@ -13,6 +13,8 @@
     <string name="bios_chosen">BIOS: %1$s</string>
     <string name="disc_chosen">اللعبة: %1$s</string>
     <string name="no_bios">لا يوجد ملف BIOS في المجلد. أضف إليه ملف BIOS الخاص بك (512 كيلوبايت).</string>
+    <string name="no_bios_chosen">لم يُختر BIOS</string>
+    <string name="no_game_chosen">لم تُختر لعبة</string>
     <string name="several_bios">في المجلد عدة ملفات BIOS. اضغط «اختر BIOS».</string>
     <string name="no_games">لا توجد ألعاب في المجلد. أضف إليه ملفي ‎.cue و‎.bin الخاصين بلعبة.</string>
     <string name="no_game_in_zip">لا يحتوي %1$s على ملف ‎.cue، أو أنه ملف zip لا يستطيع التطبيق قراءته.</string>

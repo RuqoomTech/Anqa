@@ -77,7 +77,7 @@ int open_document(void*, const char* path, anqa_root_file* out) {
 bool set_imports() {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     if (!env) return false;
-    jclass c = env->FindClass("com/ruqoomtech/anqa/DumpFiles");
+    jclass c = g_dump_files ? nullptr : env->FindClass("com/ruqoomtech/anqa/DumpFiles");  // once per process
     if (c) {
         g_dump_files = static_cast<jclass>(env->NewGlobalRef(c));
         env->DeleteLocalRef(c);

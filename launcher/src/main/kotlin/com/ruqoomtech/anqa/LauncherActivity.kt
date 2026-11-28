@@ -122,20 +122,29 @@ class LauncherActivity : Activity() {
             var gameName = chosen(tree, DumpFiles.DISC_KEYS, R.string.disc_lost)
             var lib: DumpNames.Library? = null
             if (biosName == null || gameName == null) {
-                lib = try { DumpFiles.scan(this, tree) } catch (e: Exception) { null }
+                lib = try {
+                    DumpFiles.scan(this, tree)
+                } catch (e: Exception) {  // the provider fails the listing: don't say the files are missing
+                    Log.w("anqa", "games folder scan failed", e)
+                    notes += getString(R.string.folder_lost)
+                    null
+                }
             }
             if (biosName == null && lib?.bioses?.size == 1) {
                 chooseBios(lib.bioses[0])
                 biosName = lib.bioses[0].name
             }
             if (gameName == null && lib?.games?.size == 1 && chooseDisc(lib.games[0])) gameName = lib.games[0].name
+            val scanned = lib != null || (biosName != null && gameName != null)
             lines += when {
                 biosName != null -> getString(R.string.bios_chosen, bidi.unicodeWrap(biosName))
+                !scanned -> getString(R.string.no_bios_chosen)
                 lib?.bioses.isNullOrEmpty() -> getString(R.string.no_bios)
                 else -> getString(R.string.several_bios)
             }
             lines += when {
                 gameName != null -> getString(R.string.disc_chosen, bidi.unicodeWrap(gameName))
+                !scanned -> getString(R.string.no_game_chosen)
                 lib?.games.isNullOrEmpty() -> getString(R.string.no_games)
                 else -> getString(R.string.several_games)
             }

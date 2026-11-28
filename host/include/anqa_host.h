@@ -42,7 +42,9 @@ typedef struct anqa_root_file {
  * isn't a regular file open for reading (a directory with PHAL_ERR_INVALID, anything else with
  * PHAL_ERR_DENIED), an entry that doesn't fit in its file (PHAL_ERR_IO), an unknown kind
  * (PHAL_ERR_INVALID), and a deflated entry in a build without zlib (PHAL_ERR_UNSUPPORTED).
- * Called from whichever thread calls file_open. */
+ * Called from whichever thread calls file_open. On Android it calls into Java, which is unsafe on
+ * a fiber's stack: runtimes open imports from a thread's own stack (e.g. in rt_plugin.init),
+ * never from a fiber. */
 typedef int (*anqa_root_open_fn)(void* user, const char* path, anqa_root_file* out);
 /* Makes a read-only root (PHAL_ROOT_DATA or PHAL_ROOT_IMPORTS) whose files come from fn
  * instead of a directory: on Android, the user's own documents (ADR 0019). dir_list on it

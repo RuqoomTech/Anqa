@@ -75,13 +75,18 @@ struct Inflater {
         return PHAL_ERR_IO;
     }
 
-    // Back to the last seek point at or before `offset`, or the entry's start.
-    bool restart(uint64_t offset) {
+    // The last seek point at or before `offset`, or NULL for the entry's start.
+    const Point* point_before(uint64_t offset) const {
         const Point* p = nullptr;
         for (const auto& q : points) {
             if (q->out > offset) break;
             p = q.get();
         }
+        return p;
+    }
+
+    // Back to point p, or the entry's start.
+    bool restart(const Point* p) {
         if (inflateReset(&z) != Z_OK) return false;
         z.next_in = input;
         z.avail_in = 0;
@@ -127,7 +132,9 @@ struct Inflater {
         std::lock_guard<std::mutex> hold(lock);
         if (offset >= size) return 0;
         len = std::min(len, size - offset);
-        if ((!ready || out_pos > offset) && !restart(offset)) return fail();
+        // Restart when behind the target, or when a seek point lies between here and it.
+        const Point* p = point_before(offset);
+        if ((!ready || out_pos > offset || (p && p->out > out_pos)) && !restart(p)) return fail();
         const uint64_t end = offset + len;
         while (out_pos < end) {
             if (z.avail_in == 0) {
