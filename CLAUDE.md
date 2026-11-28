@@ -34,8 +34,8 @@ Progress: docs/PROGRESS.md.
 - One owner-approved exception: Redump's PS1 datfile (`manifests/db/redump-ps1.dat`),
   which has no license (ADR 0012, owner, 2026-11-25). It is not a precedent: any other
   unlicensed data or code needs the owner's own decision and its own ADR.
-- Never commit disc images, BIOS, firmware or game assets. Generated game code
-  lives only in games-private/ (its own private repo, never public).
+- Never commit disc images, BIOS, firmware or game assets. Generated game code may
+  live in this public repo or in games-private/ (ADR 0018).
 - Game packs contain code, patches and manifests only. Never put game assets in a pack.
 - No Sony or Microsoft names or logos in app strings, assets or store text.
 

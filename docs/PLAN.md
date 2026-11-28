@@ -146,7 +146,7 @@ Done when a user can import a dump, see it matched, launch it, save, quit and re
 The app carries the recompiled code for each supported game, so a non-technical user only
 picks their dump and plays.
 
-- [ ] Private CI job that builds one game pack per manifest: arm64 game module, patches, manifest; no disc data
+- [ ] CI job that builds one game pack per manifest: arm64 game module, patches, manifest; no disc data
 - [ ] Game packs bundled in the tester APK; Play Feature Delivery once on the store
 - [ ] One-tap setup: pick dump, verify hash, extract assets into app storage, show Play
 - [ ] Clear message for an unsupported or damaged dump, listing the releases that work
@@ -158,7 +158,7 @@ picks their dump and plays.
 
 Prompt:
 ```
-Build the game pack pipeline: a private CI job that recompiles and builds each game in
+Build the game pack pipeline: a CI job that recompiles and builds each game in
 manifests/ for arm64 and packages module plus manifest plus patches, with no disc data.
 Then the launcher's one-tap flow: pick dump, verify hash, extract assets, launch. Plan first.
 ```

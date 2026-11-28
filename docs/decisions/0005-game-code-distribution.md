@@ -11,7 +11,7 @@ Users are often non-technical. They should only pick their dump and play.
   controls). No device lock.
 - Game packs never contain game assets. Every user supplies their own dump; the app
   verifies its hash and extracts assets locally.
-- Generated code lives only in the private games-private repo and private CI.
+- Generated code may live in this public repo and its CI, or in games-private (ADR 0018).
 - Tester builds bundle packs in the APK; the store build uses Play Feature Delivery.
 - On-device generation stays a ready fallback if ever needed.
 
