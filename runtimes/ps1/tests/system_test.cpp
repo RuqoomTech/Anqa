@@ -396,6 +396,19 @@ Snapshot run_program(const char* exe_path, const char* src_path, const ps1_modul
     if (m && !(p.sys.use_module(m, &err) && p.sys.use_module(m, &err))) std::fprintf(stderr, "%s: module: %s\n", exe_path, err.c_str());
     CHECK(!m || p.sys.recompiled());
     CpuState& s = p.sys.cpu().state();
+    const std::string name = std::filesystem::path(exe_path).stem().string();
+    const auto missed = [] {
+        for (const std::string& l : lines)
+            if (l.find("no recompiled code") != std::string::npos) return true;
+        return false;
+    };
+    if (name == "minimal") {  // both ways alike: code run before the EXE is there isn't logged
+        p.w32(0x80100000, 0x1000FFFF);  // b . (and its delay slot, 0: nop)
+        s.pc = 0x80100000;
+        s.next_pc = s.pc + 4;
+        p.sys.run(10000);
+        CHECK(!missed());
+    }
     for (size_t i = 0x800; i < exe.size(); ++i) CHECK(p.sys.bus().write8(load + static_cast<uint32_t>(i - 0x800), exe[i]));
     s.pc = pc;
     s.next_pc = pc + 4;
@@ -427,7 +440,6 @@ Snapshot run_program(const char* exe_path, const char* src_path, const ps1_modul
         if (got != expected) std::fprintf(stderr, "%s: slot %u is 0x%08x, want 0x%08x\n", src_path, slot, got, expected);
         CHECK_EQ(got, expected);
     }
-    const std::string name = std::filesystem::path(exe_path).stem().string();
     const bool smc = name.size() > 4 && name.compare(name.size() - 4, 4, "_smc") == 0;
     bool changed = false;
     // Bus notes are expected (bus errors are tested); CPU notes aren't, but in random programs,
@@ -440,7 +452,7 @@ Snapshot run_program(const char* exe_path, const char* src_path, const ps1_modul
         CHECK(!cpu && (smc || !expects || !stale));
         changed |= stale;
     }
-    if (m && smc) CHECK(changed);  // the code it changed is interpreted, and says so
+    if (m && smc) CHECK(changed && missed());  // the code it changed or copied is interpreted, and says so
     if (name.rfind("gpu_", 0) == 0) check_display(p.sys, name);
     out.cpu = s;
     out.exceptions = p.sys.cpu().exceptions();

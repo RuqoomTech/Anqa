@@ -67,6 +67,7 @@ private:
     std::vector<uint8_t> noted_;      // per function: 1 it has matched, 2 a mismatch after that was logged
     std::unordered_set<uint32_t> missed_;
     uint32_t last_miss_ = 0;
+    bool matched_ = false;            // some function has matched its hash
     uint64_t recompiled_cycles_ = 0;
 };
 

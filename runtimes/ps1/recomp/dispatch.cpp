@@ -128,6 +128,7 @@ bool Recompiled::verify(uint32_t func) {
         // Logged once code that matched changes; not before it first matches, as when the
         // BIOS shell runs from the same RAM before the game's EXE is loaded over it.
         if (ok_[func] && !noted_[func]) noted_[func] = 1;
+        matched_ |= ok_[func];
         if (!ok_[func] && noted_[func] == 1 && log_) {
             noted_[func] = 2;
             char line[128];
@@ -142,9 +143,10 @@ bool Recompiled::verify(uint32_t func) {
 }
 
 // Code run by the interpreter for want of recompiled code: one line where each such run of
-// instructions starts, outside the BIOS's own RAM and every function's span.
+// instructions starts, outside the BIOS's own RAM and every function's span. Only once some
+// function has matched, so the module's EXE is in RAM: before that it's the BIOS shell.
 void Recompiled::miss(uint32_t pc) {
-    if (!log_ || missed_.size() > kMissLogLimit) return;
+    if (!log_ || !matched_ || missed_.size() > kMissLogLimit) return;
     const uint32_t off = pc & 0x1FFFFF;
     const bool follows = missed_.count(pc - 4) || last_miss_ == pc - 4;
     last_miss_ = pc;
