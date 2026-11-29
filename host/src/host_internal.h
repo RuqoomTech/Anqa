@@ -45,6 +45,15 @@ int file_remove(int32_t root, const char* path);
 int dir_create(int32_t root, const char* path);
 int dir_list(int32_t root, const char* path, phal_dir_fn fn, void* user);
 
+// A deflated zip entry, readable at any offset (zip_entry.cpp, ADR 0020): `packed` bytes of raw
+// deflate at `offset` in fd, `size` bytes inflated. It doesn't own fd. Thread-safe.
+struct Inflater;
+// PHAL_OK, PHAL_ERR_NO_MEMORY, or PHAL_ERR_UNSUPPORTED in a build without zlib.
+int inflater_new(int fd, uint64_t offset, uint64_t packed, uint64_t size, Inflater** out);
+// Bytes read (fewer only at the entry's end), or PHAL_ERR_IO for a read error or bad data.
+int64_t inflater_read(Inflater* z, uint64_t offset, void* buf, uint64_t size);
+void inflater_free(Inflater* z);
+
 int thread_create(phal_thread_fn fn, void* user, const char* name, int32_t core, phal_thread** out);
 int thread_join(phal_thread* t);
 int thread_pin_current(int32_t core);

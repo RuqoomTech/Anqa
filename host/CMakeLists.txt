@@ -4,7 +4,8 @@
 set(ANQA_WARNINGS -Wall -Wextra -Werror)
 
 add_library(anqa_host STATIC src/api.cpp src/audio.cpp src/fiber.cpp src/files.cpp src/input.cpp
-  src/plugin_loader.cpp src/pump.cpp src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp src/video_window.cpp)
+  src/plugin_loader.cpp src/pump.cpp src/threads.cpp src/thread_pool.cpp src/time_log.cpp src/video.cpp src/video_window.cpp
+  src/zip_entry.cpp)
 # The fiber switch is per architecture; on any other, fibers refuse.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   target_sources(anqa_host PRIVATE src/fiber_x86_64.S)
@@ -18,6 +19,14 @@ target_compile_options(anqa_host PRIVATE ${ANQA_WARNINGS})
 find_package(Threads REQUIRED)
 target_link_libraries(anqa_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})  # root lock; dlopen
 target_link_libraries(anqa_host PRIVATE SDL3::SDL3)  # the window, audio and input (ADR 0007)
+# Zipped dumps (ADR 0020): the platform's zlib, the NDK's or zlib1g-dev. Only the arm64 cross
+# build, which has no arm64 zlib, turns it off; deflated entries then refuse to open.
+option(ANQA_ZLIB "Read deflated zip entries with the system zlib" ON)
+if(ANQA_ZLIB)
+  find_package(ZLIB REQUIRED)
+  target_link_libraries(anqa_host PRIVATE ZLIB::ZLIB)
+  target_compile_definitions(anqa_host PRIVATE ANQA_HAVE_ZLIB=1)
+endif()
 if(ANDROID)
   target_link_libraries(anqa_host PRIVATE log)  # liblog from the NDK sysroot, for logcat
   # The app's native library (#40), libanqa_host.so: the host plus SDL_main, which SDL's Java
@@ -34,6 +43,10 @@ add_executable(host_check_test tests/check_test.cpp)
 add_executable(host_api_test tests/api_test.cpp)
 add_executable(host_time_log_test tests/time_log_test.cpp)
 add_executable(host_files_test tests/files_test.cpp)
+if(ANQA_ZLIB)
+  target_link_libraries(host_files_test PRIVATE ZLIB::ZLIB)  # deflates the entries it reads
+  target_compile_definitions(host_files_test PRIVATE ANQA_HAVE_ZLIB=1)
+endif()
 foreach(test host_check_test host_api_test host_time_log_test host_files_test)
   target_link_libraries(${test} PRIVATE anqa_host)
   target_compile_options(${test} PRIVATE ${ANQA_WARNINGS})

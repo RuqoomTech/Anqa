@@ -16,6 +16,7 @@ class MainActivity : SDLActivity() {
     override fun getArguments(): Array<String> = launchArguments(intent?.getStringExtra("runtime"), intent?.getStringExtra("game"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        DumpFiles.init(this)  // before SDL starts the runtime, which opens imports through it
         super.onCreate(savedInstanceState)
         val parent = SDLActivity.mLayout ?: return  // SDL couldn't start and shows its own message
         val json = assets.open("touch/default.json").bufferedReader().use { it.readText() }

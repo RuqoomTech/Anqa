@@ -35,7 +35,8 @@ channel 3. Sectors come from the CUE/BIN reader (#81). With it the BIOS boots a 
 - **The disc**: the plugin opens `ps1-disc.cue` at the top of the imports root, its BINs
   beside it, through phal. It streams one sector at a time and never loads the dump whole.
   With no CUE sheet, the drive is empty and the BIOS finds no disc. A CUE sheet that doesn't
-  open fails the load. The launcher's game import (Phase 3) will place and name these files.
+  open fails the load. The launcher maps these names to the user's own files in their games
+  folder, read in place (ADR 0019).
 - The plugin logs once when the CPU runs the disc's boot EXE. That means pc is in the EXE's
   load range and the EXE's first 64 words from its entry point are in RAM (the BIOS shell runs
   from that same range before it loads the EXE). `ps1_shot --disc <cue>` prints the same,

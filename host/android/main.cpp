@@ -5,6 +5,7 @@
 // `--es game <id>`, #92) with the same runner as the Linux anqa_run: the host's Vulkan
 // window, audio and input, until Android ends the app. Logs go to logcat, tag "anqa",
 // including the validation layer's errors in debug builds.
+// The runtime reads the user's dump and BIOS where they live, through the launcher (ADR 0019).
 #include "anqa_host.h"
 #include "run.h"
 
@@ -12,11 +13,13 @@
 #include <SDL3/SDL_main.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <dlfcn.h>
 #include <jni.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -30,6 +33,60 @@ std::string library_dir() {
     const std::string path = info.dli_fname;
     const size_t slash = path.rfind('/');
     return slash == std::string::npos ? std::string{} : path.substr(0, slash + 1);
+}
+
+// The launcher's DumpFiles (ADR 0019), found on SDL's main thread: FindClass on a thread the
+// runtime made would search the system's classes, not the app's.
+jclass g_dump_files = nullptr;
+jmethodID g_dump_open = nullptr;
+
+// The imports root: each file is one of the user's own documents, wherever it lives, or an
+// entry in a zip among them (ADR 0020), opened by DumpFiles.open and read in place. The path goes
+// as UTF-8 bytes: a CUE sheet's names may not be valid modified UTF-8, which NewStringUTF needs.
+// DumpFiles.open answers {fd, kind, offset, packed size, size}, or {PHAL_ERR_*}.
+int open_document(void*, const char* path, anqa_root_file* out) {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());  // attaches this thread if needed
+    if (!env) return PHAL_ERR_IO;
+    const jsize len = static_cast<jsize>(std::strlen(path));
+    jbyteArray bytes = env->NewByteArray(len);
+    if (!bytes) {
+        env->ExceptionClear();
+        return PHAL_ERR_NO_MEMORY;
+    }
+    env->SetByteArrayRegion(bytes, 0, len, reinterpret_cast<const jbyte*>(path));
+    auto* result = static_cast<jlongArray>(env->CallStaticObjectMethod(g_dump_files, g_dump_open, bytes));
+    env->DeleteLocalRef(bytes);
+    if (env->ExceptionCheck()) {  // DumpFiles.open catches its own; this is a JNI failure
+        env->ExceptionClear();
+        return PHAL_ERR_IO;
+    }
+    jlong v[5] = {PHAL_ERR_IO, 0, 0, 0, 0};
+    const jsize n = result ? env->GetArrayLength(result) : 0;
+    if (n == 1 || n == 5) env->GetLongArrayRegion(result, 0, n, v);
+    if (result) env->DeleteLocalRef(result);
+    if (v[0] < 0) return v[0] >= PHAL_ERR_DEVICE_LOST ? static_cast<int>(v[0]) : PHAL_ERR_IO;
+    if (n != 5 || v[0] > INT32_MAX || v[1] < 0 || v[2] < 0 || v[3] < 0 || v[4] < 0) {
+        if (v[0] <= INT32_MAX) close(static_cast<int>(v[0]));  // ours to close: phal won't see it
+        return PHAL_ERR_IO;
+    }
+    *out = {static_cast<int32_t>(v[0]), static_cast<uint32_t>(v[1]), static_cast<uint64_t>(v[2]),
+            static_cast<uint64_t>(v[3]), static_cast<uint64_t>(v[4])};
+    return PHAL_OK;
+}
+
+// Sets the imports root to open_document; false if DumpFiles can't be found.
+bool set_imports() {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    if (!env) return false;
+    jclass c = g_dump_files ? nullptr : env->FindClass("com/ruqoomtech/anqa/DumpFiles");  // once per process
+    if (c) {
+        g_dump_files = static_cast<jclass>(env->NewGlobalRef(c));
+        env->DeleteLocalRef(c);
+        g_dump_open = env->GetStaticMethodID(g_dump_files, "open", "([B)[J");
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return g_dump_files && g_dump_open &&
+           anqa_host_set_root_opener(PHAL_ROOT_IMPORTS, open_document, nullptr) == PHAL_OK;
 }
 
 }  // namespace
@@ -71,15 +128,10 @@ int main(int argc, char** argv) {
         }
         o.module = dir + "libanqa_pack_" + game + ".so";
     }
-    // The launcher copies the user's imports here (LauncherActivity, #46).
+    // The user's dump and BIOS, read where they live (ADR 0019); o.imports stays empty, so
+    // run() leaves this root alone.
+    if (!set_imports()) log(PHAL_LOG_WARN, "app: can't reach the launcher's DumpFiles; runtimes see no imports");
     const char* files = SDL_GetAndroidInternalStoragePath();
-    if (files) {
-        o.imports = std::string(files) + "/imports";
-        mkdir(o.imports.c_str(), 0700);  // usually there already
-        struct stat st {};
-        if (stat(o.imports.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) o.imports.clear();  // else run() would refuse it
-    }
-    if (o.imports.empty()) log(PHAL_LOG_WARN, "app: no imports directory; runtimes see no imports");
     // shortcut: one saves directory per runtime (#88), so every game shares its memory card;
     // game packs (Phase 3) give each game its own.
     if (files) {
