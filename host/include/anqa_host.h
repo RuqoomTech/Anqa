@@ -23,6 +23,36 @@ const phal_api* anqa_host_api(void);
  * PHAL_ERR_*. */
 int anqa_host_set_root(int32_t root, const char* path);
 
+/* What an opener gives phal for one path: a whole file, or an entry in a zip archive (ADR 0020). */
+#define ANQA_FILE_WHOLE    0u /* the whole of fd */
+#define ANQA_FILE_STORED   1u /* a stored zip entry: `size` bytes at `offset` in fd */
+#define ANQA_FILE_DEFLATED 2u /* a deflated zip entry: `packed_size` bytes of raw deflate at
+                               * `offset` in fd, `size` bytes once inflated */
+typedef struct anqa_root_file {
+    int32_t fd;
+    uint32_t kind; /* ANQA_FILE_* */
+    uint64_t offset;
+    uint64_t packed_size;
+    uint64_t size;
+} anqa_root_file;
+
+/* Opens `path` (already checked as phal paths are, never "" or with "..") in a root set with
+ * anqa_host_set_root_opener. Returns PHAL_OK with *out filled in, and phal then owns and closes
+ * out->fd; or a negative PHAL_ERR_*, with no fd left open. phal refuses, and closes, an fd that
+ * isn't a regular file open for reading (a directory with PHAL_ERR_INVALID, anything else with
+ * PHAL_ERR_DENIED), an entry that doesn't fit in its file (PHAL_ERR_IO), an unknown kind
+ * (PHAL_ERR_INVALID), and a deflated entry in a build without zlib (PHAL_ERR_UNSUPPORTED).
+ * Called from whichever thread calls file_open. On Android it calls into Java, which is unsafe on
+ * a fiber's stack: runtimes open imports from a thread's own stack (e.g. in rt_plugin.init),
+ * never from a fiber. */
+typedef int (*anqa_root_open_fn)(void* user, const char* path, anqa_root_file* out);
+/* Makes a read-only root (PHAL_ROOT_DATA or PHAL_ROOT_IMPORTS) whose files come from fn
+ * instead of a directory: on Android, the user's own documents (ADR 0019). dir_list on it
+ * returns PHAL_ERR_UNSUPPORTED. It replaces the root's directory and anqa_host_set_root
+ * replaces it; a NULL fn unsets the root. Same timing rules as anqa_host_set_root. Returns
+ * PHAL_OK or PHAL_ERR_INVALID (another root). */
+int anqa_host_set_root_opener(int32_t root, anqa_root_open_fn fn, void* user);
+
 /* A loaded runtime plugin (ADR 0002). */
 typedef struct anqa_plugin anqa_plugin;
 

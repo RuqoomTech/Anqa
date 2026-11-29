@@ -78,7 +78,7 @@ Done when CI is green on the skeleton, and adding a GPL test dependency makes th
 - [ ] `host/include/phal.h`: video, audio, input, files, threads, fibers, timing, saves
 - [ ] SDL3 on Android for window, input and audio; Vulkan device and swapchain on top
 - [ ] Gamepad support, plus a touch overlay driven by a layout file
-- [ ] Import through the Storage Access Framework into app storage
+- [ ] Import through the Storage Access Framework into app storage (#46; replaced by reading the user's games folder in place, ADR 0019)
 - [ ] ARM64 fiber context switch with unit tests; thread pool with core pinning
 - [ ] Plugin loader: `dlopen` a runtime `.so`, check `abi_version`, call `rt_get_plugin`. Loads from any path
 - [ ] Test plugin that draws a test pattern, plays a tone and shows live input
@@ -113,7 +113,8 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] SPU and CD audio
 - [x] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter (ADR 0021)
 - [ ] Ridge Racer game pack (built in games-private): boot, menu, race
-- [ ] Later in the phase or after: our own BIOS replacement, MDEC, XA
+- [x] Dumps read in place: the user picks one games folder on the phone, holding their dumps (zipped too, read inside the zip) and BIOS; nothing is copied or extracted (ADRs 0019 and 0020, #110)
+- [ ] Later in the phase or after: our own BIOS replacement (so no BIOS file is needed), MDEC, XA
 
 Prompt:
 ```
@@ -135,7 +136,8 @@ Done when Ridge Racer is playable start to finish on the S26 Ultra.
 Prompt:
 ```
 Build the launcher's import flow: pick a file through the Storage Access Framework, hash
-it, match it against manifests/, copy it into app storage, and show it in a Compose
+it, match it against manifests/, read it in place from the user's games folder (ADR 0019),
+and show it in a Compose
 catalog with controller navigation. Arabic and English, RTL-correct. Plan first.
 ```
 

@@ -29,7 +29,8 @@
       "toolchainFile": "${sourceDir}/cmake/toolchains/linux-aarch64.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "SDL_UNIX_CONSOLE_BUILD": "ON"
+        "SDL_UNIX_CONSOLE_BUILD": "ON",
+        "ANQA_ZLIB": "OFF"
       }
     },
     {

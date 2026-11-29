@@ -1,127 +1,173 @@
 package com.ruqoomtech.anqa
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import android.text.BidiFormatter
-import android.text.format.Formatter
 import android.util.Log
-import android.view.View
-import android.view.WindowManager
 import android.widget.Button
-import android.widget.ProgressBar
 import android.widget.TextView
-import java.io.File
-import java.io.FileNotFoundException
-import java.util.concurrent.atomic.AtomicBoolean
 
-// The app's first screen (#46): import a file through the system picker into
-// filesDir/imports, and start the test runtime (MainActivity).
+// The app's first screen (#46, #110): choose the folder where the user keeps their games and
+// BIOS file, read in place and never copied (ADR 0019), zipped games inside their zip (ADR
+// 0020); the game and BIOS in it are taken when there is one of each, or chosen from a list.
+// Then play, or start the test runtime.
 class LauncherActivity : Activity() {
-    private lateinit var importButton: Button
-    private lateinit var progressRow: View
-    private lateinit var progress: ProgressBar
     private lateinit var status: TextView
-    private var cancel: AtomicBoolean? = null  // set while a copy runs
-
-    private val importsDir get() = File(filesDir, "imports")
+    private lateinit var chooseGame: Button
+    private lateinit var chooseBios: Button
+    private lateinit var play: Button
+    private val notes = LinkedHashSet<String>()  // a lost or refused choice, shown until the next pick
+    private val bidi = BidiFormatter.getInstance()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.launcher)
-        importButton = findViewById(R.id.import_file)
-        progressRow = findViewById(R.id.progress_row)
-        progress = findViewById(R.id.progress)
         status = findViewById(R.id.status)
-        importButton.setOnClickListener {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            startActivityForResult(pick, PICK)
+        chooseGame = findViewById(R.id.choose_game)
+        chooseBios = findViewById(R.id.choose_bios)
+        play = findViewById(R.id.play)
+        findViewById<Button>(R.id.choose_folder).setOnClickListener {
+            notes.clear()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(flags), PICK_FOLDER)
         }
-        findViewById<Button>(R.id.import_cancel).setOnClickListener { cancel?.set(true) }
+        chooseGame.setOnClickListener { offer(R.string.choose_game, DumpNames.Library::games) { chooseDisc(it) } }
+        chooseBios.setOnClickListener { offer(R.string.choose_bios, DumpNames.Library::bioses, ::chooseBios) }
+        play.setOnClickListener { startActivity(Intent(this, MainActivity::class.java).putExtra("runtime", "ps1")) }
         findViewById<Button>(R.id.start_test).setOnClickListener { startActivity(Intent(this, MainActivity::class.java)) }
-        ImportCopy.sweepStale(importsDir)  // a copy the process died in
     }
 
-    // shortcut: the copy dies with the activity (back, or the system closing it); a foreground
-    // service would survive it. Upgrade in Phase 3 with the real import flow.
-    override fun onDestroy() {
-        cancel?.set(true)
-        super.onDestroy()
+    override fun onResume() {
+        super.onResume()
+        refresh()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        val uri = data?.data
-        if (requestCode == PICK && resultCode == RESULT_OK && uri != null) startCopy(uri)
+        val tree = data?.data
+        if (requestCode != PICK_FOLDER || resultCode != RESULT_OK || tree == null) return
+        try {
+            contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            DumpFiles.setFolder(this, tree)
+        } catch (e: Exception) {  // a provider that gives no lasting grant
+            Log.w("anqa", "games folder refused", e)
+            notes += getString(R.string.choice_failed)
+        }
+        // onResume's refresh comes next and takes the folder's only game and BIOS, if so.
     }
 
-    private fun startCopy(uri: Uri) {
-        val stop = AtomicBoolean(false)
-        cancel = stop
-        setBusy(true)
-        status.text = ""
-        Thread {
-            val message = try {
-                copy(uri, stop)
-            } catch (e: ImportCopy.Cancelled) {
-                getString(R.string.import_cancelled)
-            } catch (e: ImportCopy.NotEnoughSpace) {
-                getString(R.string.import_no_space, Formatter.formatShortFileSize(this, e.needed))
-            } catch (e: Exception) {  // the provider's failures: IO, security, a bad URI
-                Log.w("anqa", "import failed", e)
-                getString(R.string.import_failed)
+    // A zip is a game only if it holds a CUE sheet; false, with a note, if not.
+    private fun chooseDisc(f: DumpNames.Found): Boolean {
+        val tree = DumpFiles.folder(this) ?: return false
+        var cue: String? = null
+        if (DumpNames.isZip(f.name)) {
+            cue = try {
+                DumpFiles.zipCue(this, tree, f.id)
+            } catch (e: Exception) {  // not a zip the host reads, or it no longer opens
+                Log.w("anqa", "zip refused", e)
+                null
             }
-            runOnUiThread {
-                status.text = message
-                setBusy(false)
-                cancel = null
-            }
-        }.start()
-    }
-
-    // Runs on the copy thread; returns the status line for success.
-    private fun copy(uri: Uri, stop: AtomicBoolean): String {
-        var name: String? = null
-        var size = -1L
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-            if (it.moveToFirst()) {
-                name = it.getString(0)
-                // 0 as unknown too: some providers report it when they don't know, and the copy
-                // fails a stream that doesn't match a known size.
-                if (!it.isNull(1)) size = it.getLong(1).takeIf { s -> s > 0 } ?: -1
+            if (cue == null) {
+                notes += getString(R.string.no_game_in_zip, bidi.unicodeWrap(f.name))
+                return false
             }
         }
-        val bidi = BidiFormatter.getInstance()
-        val shown = bidi.unicodeWrap(name ?: ImportCopy.safeName(null))
-        var shownStep = -1L
-        fun show(copied: Long) {
-            // Whole percents, or every 16 MiB when the size is unknown.
-            val step = if (size > 0) copied * 100 / size else copied shr 24
-            if (step == shownStep) return
-            shownStep = step
-            val text = if (size > 0) getString(R.string.import_copying, shown, step.toInt())
-                else getString(R.string.import_copying_bytes, shown, Formatter.formatShortFileSize(this, copied))
-            runOnUiThread {
-                progress.isIndeterminate = size <= 0
-                progress.progress = step.toInt()
-                status.text = text
-            }
-        }
-        show(0)
-        val input = contentResolver.openInputStream(uri) ?: throw FileNotFoundException("$uri")
-        val file = input.use { ImportCopy.copy(importsDir, name, size, it, stop, filesDir.usableSpace, ::show) }
-        return getString(R.string.import_done, bidi.unicodeWrap(file.name))
+        DumpFiles.set(this, mapOf(DumpFiles.KEY_DISC to f.id, DumpFiles.KEY_DISC_DIR to f.dirId, DumpFiles.KEY_DISC_CUE to cue))
+        return true
     }
 
-    private fun setBusy(busy: Boolean) {
-        importButton.isEnabled = !busy
-        progressRow.visibility = if (busy) View.VISIBLE else View.GONE
-        if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun chooseBios(f: DumpNames.Found) = DumpFiles.set(this, mapOf(DumpFiles.KEY_BIOS to f.id))
+
+    // Scans the folder again (the user may have added files) and lets the user choose one.
+    private fun offer(title: Int, items: (DumpNames.Library) -> List<DumpNames.Found>, choose: (DumpNames.Found) -> Unit) {
+        notes.clear()
+        val tree = DumpFiles.folder(this) ?: return
+        val found = try {
+            items(DumpFiles.scan(this, tree))
+        } catch (e: Exception) {
+            Log.w("anqa", "games folder scan failed", e)
+            emptyList()
+        }
+        if (found.isEmpty()) {
+            refresh()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(found.map { bidi.unicodeWrap(it.name) }.toTypedArray()) { _, i ->
+                choose(found[i])
+                refresh()
+            }
+            .show()
+    }
+
+    private fun refresh() {
+        var tree = DumpFiles.folder(this)
+        val folderName = tree?.let { DumpFiles.name(this, it, DocumentsContract.getTreeDocumentId(it)) }
+        if (tree != null && folderName == null) {
+            DumpFiles.setFolder(this, null)
+            notes += getString(R.string.folder_lost)
+            tree = null
+        }
+        val lines = mutableListOf<String>()
+        var biosName: String? = null
+        if (tree == null) {
+            lines += getString(R.string.no_folder)
+        } else {
+            lines += getString(R.string.folder_chosen, bidi.unicodeWrap(folderName))
+            biosName = chosen(tree, listOf(DumpFiles.KEY_BIOS), R.string.bios_lost)
+            var gameName = chosen(tree, DumpFiles.DISC_KEYS, R.string.disc_lost)
+            var lib: DumpNames.Library? = null
+            if (biosName == null || gameName == null) {
+                lib = try {
+                    DumpFiles.scan(this, tree)
+                } catch (e: Exception) {  // the provider fails the listing: don't say the files are missing
+                    Log.w("anqa", "games folder scan failed", e)
+                    notes += getString(R.string.folder_lost)
+                    null
+                }
+            }
+            if (biosName == null && lib?.bioses?.size == 1) {
+                chooseBios(lib.bioses[0])
+                biosName = lib.bioses[0].name
+            }
+            if (gameName == null && lib?.games?.size == 1 && chooseDisc(lib.games[0])) gameName = lib.games[0].name
+            val scanned = lib != null || (biosName != null && gameName != null)
+            lines += when {
+                biosName != null -> getString(R.string.bios_chosen, bidi.unicodeWrap(biosName))
+                !scanned -> getString(R.string.no_bios_chosen)
+                lib?.bioses.isNullOrEmpty() -> getString(R.string.no_bios)
+                else -> getString(R.string.several_bios)
+            }
+            lines += when {
+                gameName != null -> getString(R.string.disc_chosen, bidi.unicodeWrap(gameName))
+                !scanned -> getString(R.string.no_game_chosen)
+                lib?.games.isNullOrEmpty() -> getString(R.string.no_games)
+                else -> getString(R.string.several_games)
+            }
+        }
+        status.text = (lines + notes).joinToString("\n")
+        chooseGame.isEnabled = tree != null
+        chooseBios.isEnabled = tree != null
+        play.isEnabled = biosName != null
+    }
+
+    // The chosen document's name (keys[0]); a choice no longer in the folder is forgotten, with
+    // the keys that go with it, and a note.
+    private fun chosen(tree: Uri, keys: List<String>, lost: Int): String? {
+        val id = DumpFiles.get(this, keys[0]) ?: return null
+        val name = DumpFiles.name(this, tree, id)
+        if (name == null) {
+            DumpFiles.set(this, keys.associateWith { null })
+            notes += getString(lost)
+        }
+        return name
     }
 
     private companion object {
-        const val PICK = 1
+        const val PICK_FOLDER = 1
     }
 }
