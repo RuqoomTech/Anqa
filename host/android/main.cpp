@@ -102,6 +102,9 @@ int main(int argc, char** argv) {
     std::snprintf(line, sizeof line, "app: SDL %d.%d.%d", SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v),
                   SDL_VERSIONNUM_MICRO(v));
     log(PHAL_LOG_INFO, line);
+    // Games run in landscape, either way up (the launcher stays portrait). The manifest asks
+    // for it too; this keeps SDL from asking for another when it makes the window.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     const std::string dir = library_dir();
     if (dir.empty()) {
         log(PHAL_LOG_ERROR, "app: can't find the app's library directory (dladdr)");

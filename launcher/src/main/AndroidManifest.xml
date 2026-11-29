@@ -31,11 +31,13 @@
 
         <!-- SDLActivity's settings (SDL's android-project): one instance, and the activity
              handles size, rotation and configuration changes itself instead of restarting.
-             Exported so `adb shell am start -n com.ruqoomtech.anqa/.MainActivity` still works. -->
+             Exported so `adb shell am start -n com.ruqoomtech.anqa/.MainActivity` still works.
+             Games run in landscape, either way up (#92); the launcher stays portrait. -->
         <activity
             android:name=".MainActivity"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true"
             android:exported="true" />

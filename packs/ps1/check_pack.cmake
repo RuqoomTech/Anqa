@@ -1,7 +1,8 @@
 # A game pack's module against the interpreter (#92):
 #   cmake -DSHOT=<ps1_shot> -DMODULE=<libanqa_pack_<id>.so> -DCUE=<dump.cue> -DBIOS=<bios.bin>
 #         -DFRAMES=<n> -DWORK=<dir> -P check_pack.cmake
-# Runs the dump FRAMES frames both ways; the frames must hash the same, and the module must
+# Runs the dump FRAMES frames both ways, Start held for 10 frames at frame 700 (after boot, so
+# the pad and its IRQs are in both runs); the frames must hash the same, and the module must
 # have run. Without a dump or BIOS (CI), says it's skipped. Reads the dump in place; the frames
 # it writes to WORK stay local.
 cmake_minimum_required(VERSION 3.16)
@@ -13,7 +14,7 @@ endif()
 file(MAKE_DIRECTORY ${WORK})
 
 function(shot out_hash out_cycles)
-  execute_process(COMMAND ${SHOT} --disc ${CUE} ${ARGN} ${BIOS} ${FRAMES} ${WORK}/frame.ppm
+  execute_process(COMMAND ${SHOT} --disc ${CUE} --press 700:0008 --press 710:0 ${ARGN} ${BIOS} ${FRAMES} ${WORK}/frame.ppm
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE out)
   if(NOT code EQUAL 0 OR NOT out MATCHES "hash ([0-9a-f]+)")
     message(FATAL_ERROR "ps1_shot ${ARGN} failed (${code}):\n${out}")

@@ -69,6 +69,8 @@ jobs:
           check com.ruqoomtech.anqa manifest application-id
           check 29 manifest min-sdk
           check 36 manifest target-sdk
+          # Games run in landscape (#92): MainActivity is sensorLandscape (6).
+          "$aa" manifest print "$apk" | grep -A12 'android:name="com.ruqoomtech.anqa.MainActivity"' | grep -q 'android:screenOrientation="6"'
           # Native libraries, arm64 only: the host and SDL (#40), the test and PS1 runtimes (#42,
           # #83), Ridge Racer's game pack (#92), plus the validation layer in the debug APK and never in the release one (ADR 0008, #41).
           libs() { "$aa" files list "$1" | grep '\.so$' | LC_ALL=C sort | tr '\n' ' '; }
