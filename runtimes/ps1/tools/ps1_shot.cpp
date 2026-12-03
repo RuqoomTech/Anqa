@@ -42,8 +42,9 @@ int main(int argc, char** argv) {
         if (argv[1][2] == 'p') {
             char* end = nullptr;
             const long frame = std::strtol(argv[2], &end, 10);
-            const unsigned long buttons = *end == ':' ? std::strtoul(end + 1, &end, 16) : 0x10000;
-            bad |= frame < 1 || *end || buttons > 0xFFFF;
+            const char* hex = *end == ':' ? end + 1 : nullptr;
+            const unsigned long buttons = hex ? std::strtoul(hex, &end, 16) : 0x10000;
+            bad |= frame < 1 || *end || end == hex || buttons > 0xFFFF;
             presses[frame] = static_cast<uint16_t>(buttons);
         } else {
             (argv[1][2] == 'd' ? cue : argv[1][2] == 'w' ? wav : module) = argv[2];

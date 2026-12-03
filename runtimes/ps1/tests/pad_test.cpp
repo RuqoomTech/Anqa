@@ -164,13 +164,34 @@ void check_ack_irq() {
     CHECK_EQ(p.r32(kIStat), 0u);
 
     // Turning the interrupt on while /ACK is low raises it then: a new edge, as the kernel's pad
-    // driver needs for each byte.
+    // driver needs for each byte. An acknowledge in that same write comes before the edge, so
+    // bit 9 stays set past /ACK going high, until the next acknowledge.
     p.w16(kCtrl, kTxEn | kSel);
     p.w8(kData, 0x00);
     p.sys->run(kByte + kAckDelay);
     CHECK_EQ(p.r8(kData), 0x5A);
     CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kAckLow);
-    p.w16(kCtrl, kTxEn | kSel | kAckIrq);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);
+    CHECK_EQ(p.stat() & kIrqBit, kIrqBit);
+    CHECK_EQ(p.r32(kIStat), 0x80u);
+    p.w32(kIStat, ~0x80u);
+    p.sys->run(kAckCycles);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kIrqBit);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);  // /ACK high now: acknowledged
+    CHECK_EQ(p.stat() & kIrqBit, 0u);
+
+    // A deferred acknowledge is dropped once bit 9 is acknowledged outright (interrupt off), so
+    // the edge raised by turning it back on survives /ACK going high.
+    p.w8(kData, 0x00);
+    p.sys->run(kByte + kAckDelay);
+    CHECK_EQ(p.r8(kData), 0xFF);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kAckLow | kIrqBit);
+    CHECK_EQ(p.r32(kIStat), 0x80u);
+    p.w32(kIStat, ~0x80u);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);  // deferred
+    p.w16(kCtrl, kTxEn | kSel | kAck);            // interrupt off: acknowledged now
+    CHECK_EQ(p.stat() & kIrqBit, 0u);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq);  // a new edge
     CHECK_EQ(p.stat() & kIrqBit, kIrqBit);
     CHECK_EQ(p.r32(kIStat), 0x80u);
     p.w32(kIStat, ~0x80u);

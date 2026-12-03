@@ -7,6 +7,10 @@
 # it writes to WORK stay local.
 cmake_minimum_required(VERSION 3.16)
 
+if(FRAMES LESS 710)
+  message(FATAL_ERROR "ps1 pack test: FRAMES ${FRAMES} ends before the Start press (frames 700-710)")
+endif()
+
 if(NOT CUE OR NOT BIOS OR NOT EXISTS "${CUE}" OR NOT EXISTS "${BIOS}")
   message("ps1 pack test: skipped (set ANQA_<ID>_CUE and ANQA_PS1_BIOS to a dump and a BIOS)")
   return()

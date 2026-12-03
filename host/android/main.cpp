@@ -103,7 +103,8 @@ int main(int argc, char** argv) {
                   SDL_VERSIONNUM_MICRO(v));
     log(PHAL_LOG_INFO, line);
     // Games run in landscape, either way up (the launcher stays portrait). The manifest asks
-    // for it too; this keeps SDL from asking for another when it makes the window.
+    // for it too (sensorLandscape); SDL turns this hint into USER_LANDSCAPE when it makes the
+    // window, which also honours the phone's rotation lock. Without it SDL would pick its own.
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     const std::string dir = library_dir();
     if (dir.empty()) {

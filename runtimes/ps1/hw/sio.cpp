@@ -66,7 +66,6 @@ void Sio::write(uint32_t reg, uint32_t value, uint32_t bytes, uint64_t now) {
             byte_end_ = kNever;
             irq_flag_ = false;
             deselect();
-            ack_pending_ = false;
             return;
         }
         // STAT bit 9 can't be acknowledged while the /IRQ line (an enabled /ACK) is low (psx-spx).
@@ -75,10 +74,11 @@ void Sio::write(uint32_t reg, uint32_t value, uint32_t bytes, uint64_t now) {
         // console, so its acknowledge lands inside the pulse, and the pad's next byte got no
         // IRQ (Ridge Racer, #92). Drop this once the CPU counts memory wait states.
         if (c & kAcknowledge) {
-            if (ack_ && (c & kAckIrq)) {
-                ack_pending_ = true;
-            } else {
+            if (!ack_ || !(c & kAckIrq)) {
                 irq_flag_ = false;
+                ack_pending_ = false;
+            } else if (irq_flag_) {  // an edge this write raises comes after its acknowledge
+                ack_pending_ = true;
             }
         }
         const uint16_t old = ctrl_;
