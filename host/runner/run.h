@@ -44,6 +44,10 @@ int run(const Options& options, uint64_t* frames_run);
 // "PHAL_ERR_IO" and so on.
 const char* error_name(int code);
 
+// Whether `id` can name a game pack (#92): a manifest id, lowercase letters and digits in parts
+// joined by single hyphens (tools/games_db). The app builds a library path from it.
+bool pack_id_ok(const std::string& id);
+
 // The whole program: parse, run, print the frame count.
 int main(int argc, char** argv);
 

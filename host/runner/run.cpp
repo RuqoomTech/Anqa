@@ -183,6 +183,16 @@ int check_golden(const std::string& path) {
 
 }  // namespace
 
+bool pack_id_ok(const std::string& id) {
+    if (id.empty() || id.size() > 64 || id.front() == '-' || id.back() == '-') return false;
+    for (size_t i = 0; i < id.size(); ++i) {
+        const char ch = id[i];
+        const bool part = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+        if (!part && !(ch == '-' && id[i - 1] != '-')) return false;
+    }
+    return true;
+}
+
 const char* error_name(int code) {
     switch (code) {
     case PHAL_OK: return "PHAL_OK";

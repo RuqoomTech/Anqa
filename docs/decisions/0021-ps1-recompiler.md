@@ -64,6 +64,15 @@ caught, and what the analysis can find on its own.
   `lui`/`addiu` address added to an index, and a `sltiu` bound (without one, entries are
   read to the first word that isn't a code address). Branches that always or never go
   (`beq $x, $x`, `bgez $0`, `bc2f`) have one successor.
+- **Game packs** (#92): a game's module is `packs/ps1/<id>/module.c`, committed (the owner,
+  2026-11-28: public, as ADR 0018 allows) and built by CMake's `anqa_ps1_pack` into
+  `libanqa_pack_<id>.so`, always at `-O2`; the APK packages it, and `--es game <id>` passes it
+  to the runtime. `tools/ps1_pack/make.py` makes it: it checks the dump beside the CUE against
+  the manifest's `[[dump]]` sizes and SHA-1s, then runs `ps1_recomp` with the manifest's
+  `[recomp] entries`, the functions only reached through pointers. Those come from running the
+  game: the calls the interpreter ran after boot, and the log's misses, which start only once
+  some function has matched (before that it's the BIOS shell, from the same RAM). The pack's
+  test, `ps1_pack_<id>`, runs the dump both ways on a PC that has it and is skipped elsewhere.
 - **Where it runs.** `use_module` on `System`; the plugin loads one with `--module` (and,
   later, from the game pack, #92); `ps1_shot --module` and `ps1_system_test --recompiled`
   compare it with the interpreter.
@@ -88,6 +97,9 @@ glibc).
   run recompiled. The rest is the BIOS (kernel calls) and code only reached through
   pointers the analysis can't follow; the game pack's manifest can list those with
   `--entry` (#92).
+- Ridge Racer's pack (#92) lists 129 such functions: 382 functions, 5170 blocks, the same frame
+  hash at 3000 frames, and about 96% of the cycles after boot recompiled (from 85%). Most of
+  the rest is slices that end inside a block, which the interpreter finishes.
 - Overlays loaded from the disc later aren't recompiled yet: they run in the interpreter
   until a manifest lists them.
 - #91 commits no game's generated code: where Ridge Racer's lives is #92's call (ADR 0018

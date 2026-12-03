@@ -17,6 +17,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,16 +35,27 @@ void log_recomp(void*, const char* message) {
 
 int main(int argc, char** argv) {
     const char *cue = nullptr, *wav = nullptr, *module = nullptr;
+    std::map<long, uint16_t> presses;  // from this frame on, port 1's pad holds these buttons (hw/pad.h bits)
+    bool bad = false;
     while (argc >= 6 && (std::strcmp(argv[1], "--disc") == 0 || std::strcmp(argv[1], "--wav") == 0 ||
-                         std::strcmp(argv[1], "--module") == 0)) {
-        (argv[1][2] == 'd' ? cue : argv[1][2] == 'w' ? wav : module) = argv[2];
+                         std::strcmp(argv[1], "--module") == 0 || std::strcmp(argv[1], "--press") == 0)) {
+        if (argv[1][2] == 'p') {
+            char* end = nullptr;
+            const long frame = std::strtol(argv[2], &end, 10);
+            const char* hex = *end == ':' ? end + 1 : nullptr;
+            const unsigned long buttons = hex ? std::strtoul(hex, &end, 16) : 0x10000;
+            bad |= frame < 1 || *end || end == hex || buttons > 0xFFFF;
+            presses[frame] = static_cast<uint16_t>(buttons);
+        } else {
+            (argv[1][2] == 'd' ? cue : argv[1][2] == 'w' ? wav : module) = argv[2];
+        }
         argv += 2;
         argc -= 2;
     }
-    if (argc != 4) {
+    if (argc != 4 || bad) {
         std::fprintf(stderr,
-                     "usage: ps1_shot [--disc <dump.cue>] [--wav <out.wav>] [--module <module.so>] <bios.bin> <frames> "
-                     "<out.ppm>\n");
+                     "usage: ps1_shot [--disc <dump.cue>] [--wav <out.wav>] [--module <module.so>]\n"
+                     "                [--press <frame>:<hex buttons>]... <bios.bin> <frames> <out.ppm>\n");
         return 2;
     }
     std::ifstream in(argv[1], std::ios::binary);
@@ -80,6 +92,7 @@ int main(int argc, char** argv) {
     bool booted = false;
     std::vector<int16_t> sound;
     for (long n = 1; n <= frames; ++n) {
+        if (const auto it = presses.find(n); it != presses.end()) sys.pad().set_buttons(it->second);
         sys.run_frame();
         std::vector<int16_t>& made = sys.spu().output();
         if (wav) sound.insert(sound.end(), made.begin(), made.end());

@@ -29,6 +29,7 @@ add_subdirectory(third_party/SDL)
 add_subdirectory(host)
 add_subdirectory(runtimes/test)
 add_subdirectory(runtimes/ps1)
+add_subdirectory(packs/ps1)  # game packs' modules (#92)
 if(NOT ANDROID)
   add_subdirectory(recompilers/ps1)  # host tools
 endif()
@@ -45,6 +46,9 @@ if(NOT CMAKE_CROSSCOMPILING)
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/games_db -p "test_*.py")
   add_test(NAME games_db
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/games_db/check.py --root ${CMAKE_SOURCE_DIR})
+  # PS1 game packs (#92): making a module from a dump.
+  add_test(NAME ps1_pack_tests
+    COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/ps1_pack -p "test_*.py")
 
   # Our own PS1 test programs (#80): need clang (for its mipsel target), lld and llvm.
   option(ANQA_PS1_TESTPROGS "Build our own PS1 test programs (Linux Clang; needs lld and llvm)" ON)

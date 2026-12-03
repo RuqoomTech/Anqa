@@ -74,6 +74,7 @@ private:
     uint64_t ack_low_ = kNever, ack_high_ = kNever;
     bool ack_ = false;             // /ACK is low
     bool irq_flag_ = false;        // STAT bit 9
+    bool ack_pending_ = false;     // bit 9 was acknowledged while /ACK was low: cleared as it goes high
     bool first_ = true;            // the next byte is a packet's address
     bool stale_ = false;           // /CS went high during the byte under way: no device hears it
     SioDevice* active_ = nullptr;  // the device answering this packet

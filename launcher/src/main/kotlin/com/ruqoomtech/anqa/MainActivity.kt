@@ -10,9 +10,10 @@ import org.libsdl.app.SDLActivity
 class MainActivity : SDLActivity() {
     override fun getLibraries(): Array<String> = arrayOf("SDL3", "anqa_host")
 
-    // The runtime to run, from `--es runtime ps1` (#83); the native side accepts only the
-    // runtimes packaged with the app, and runs the test runtime without one.
-    override fun getArguments(): Array<String> = intent?.getStringExtra("runtime")?.let { arrayOf(it) } ?: emptyArray()
+    // The runtime to run, from `--es runtime ps1` (#83), and a game pack from `--es game <id>`
+    // (#92); the native side accepts only those packaged with the app, and runs the test
+    // runtime without either.
+    override fun getArguments(): Array<String> = launchArguments(intent?.getStringExtra("runtime"), intent?.getStringExtra("game"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         DumpFiles.init(this)  // before SDL starts the runtime, which opens imports through it

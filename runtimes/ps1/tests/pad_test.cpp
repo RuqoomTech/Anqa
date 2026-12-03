@@ -145,7 +145,8 @@ void check_ack_irq() {
     CHECK_EQ(p.xfer(0x01, true), 0xFF);
     CHECK_EQ(p.r32(kIStat), 0u);
 
-    // Enabled: acknowledging while /ACK is low leaves bit 9 set, and makes no second edge.
+    // Enabled: acknowledging while /ACK is low leaves bit 9 set until /ACK goes high (a shortcut,
+    // hw/sio.cpp), and makes no second edge.
     p.w16(kCtrl, kTxEn | kSel | kAckIrq);
     p.w8(kData, 0x42);
     p.sys->run(kByte + kAckDelay);
@@ -156,21 +157,50 @@ void check_ack_irq() {
     p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);
     CHECK_EQ(p.stat() & kIrqBit, kIrqBit);
     CHECK_EQ(p.r16(kCtrl) & kAck, 0u);  // bit 4 isn't kept
-    p.sys->run(kAckCycles);
-    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kIrqBit);
+    p.sys->run(kAckCycles - 1);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kAckLow | kIrqBit);
+    p.sys->run(1);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), 0u);
     CHECK_EQ(p.r32(kIStat), 0u);
-    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);  // /ACK high now: acknowledged
-    CHECK_EQ(p.stat() & kIrqBit, 0u);
 
-    // Turning the interrupt on while /ACK is low raises it then.
+    // Turning the interrupt on while /ACK is low raises it then: a new edge, as the kernel's pad
+    // driver needs for each byte. An acknowledge in that same write comes before the edge, so
+    // bit 9 stays set past /ACK going high, until the next acknowledge.
     p.w16(kCtrl, kTxEn | kSel);
     p.w8(kData, 0x00);
     p.sys->run(kByte + kAckDelay);
     CHECK_EQ(p.r8(kData), 0x5A);
     CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kAckLow);
-    p.w16(kCtrl, kTxEn | kSel | kAckIrq);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);
     CHECK_EQ(p.stat() & kIrqBit, kIrqBit);
     CHECK_EQ(p.r32(kIStat), 0x80u);
+    p.w32(kIStat, ~0x80u);
+    p.sys->run(kAckCycles);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kIrqBit);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);  // /ACK high now: acknowledged
+    CHECK_EQ(p.stat() & kIrqBit, 0u);
+
+    // A deferred acknowledge is dropped once bit 9 is acknowledged outright (interrupt off), so
+    // the edge raised by turning it back on survives /ACK going high.
+    p.w8(kData, 0x00);
+    p.sys->run(kByte + kAckDelay);
+    CHECK_EQ(p.r8(kData), 0xFF);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), kAckLow | kIrqBit);
+    CHECK_EQ(p.r32(kIStat), 0x80u);
+    p.w32(kIStat, ~0x80u);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);  // deferred
+    p.w16(kCtrl, kTxEn | kSel | kAck);            // interrupt off: acknowledged now
+    CHECK_EQ(p.stat() & kIrqBit, 0u);
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq);  // a new edge
+    CHECK_EQ(p.stat() & kIrqBit, kIrqBit);
+    CHECK_EQ(p.r32(kIStat), 0x80u);
+    p.w32(kIStat, ~0x80u);
+    // Acknowledged while low, then /CS goes high and drops /ACK: cleared then.
+    p.w16(kCtrl, kTxEn | kSel | kAckIrq | kAck);
+    CHECK_EQ(p.stat() & kIrqBit, kIrqBit);
+    p.w16(kCtrl, kTxEn | kAckIrq);
+    CHECK_EQ(p.stat() & (kAckLow | kIrqBit), 0u);
+    CHECK_EQ(p.r32(kIStat), 0u);
 }
 
 // IRQ 7 reaches the CPU on its cycle in one long run: the slice ends at the byte and /ACK.

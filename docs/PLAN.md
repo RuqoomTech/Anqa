@@ -112,7 +112,7 @@ the fallback and reference, the user's BIOS run in the interpreter, our own test
 - [x] GTE: every command, FLAG, the UNR division and the register quirks (ADR 0015)
 - [x] SPU and CD audio
 - [x] Recompiler: functions, jump tables, C output, dispatch table, interpreter fallback; recompiled code matches the interpreter (ADR 0021)
-- [ ] Ridge Racer game pack (built in games-private): boot, menu, race
+- [ ] Ridge Racer game pack (`packs/ps1/ridge-racer-ntsc-u`, public, owner 2026-11-28; #92): boot, menu, race
 - [x] Dumps read in place: the user picks one games folder on the phone, holding their dumps (zipped too, read inside the zip) and BIOS; nothing is copied or extracted (ADRs 0019 and 0020, #110)
 - [ ] Later in the phase or after: our own BIOS replacement (so no BIOS file is needed), MDEC, XA
 

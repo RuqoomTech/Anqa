@@ -68,8 +68,19 @@ void Sio::write(uint32_t reg, uint32_t value, uint32_t bytes, uint64_t now) {
             deselect();
             return;
         }
-        // STAT bit 9 can't be acknowledged while the /IRQ line (an enabled /ACK) is low.
-        if ((c & kAcknowledge) && !(ack_ && (c & kAckIrq))) irq_flag_ = false;
+        // STAT bit 9 can't be acknowledged while the /IRQ line (an enabled /ACK) is low (psx-spx).
+        // shortcut: such an acknowledge takes effect when /ACK goes high instead of being lost.
+        // Our CPU takes a cycle per instruction, faster than the kernel's pad handler on the
+        // console, so its acknowledge lands inside the pulse, and the pad's next byte got no
+        // IRQ (Ridge Racer, #92). Drop this once the CPU counts memory wait states.
+        if (c & kAcknowledge) {
+            if (!ack_ || !(c & kAckIrq)) {
+                irq_flag_ = false;
+                ack_pending_ = false;
+            } else if (irq_flag_) {  // an edge this write raises comes after its acknowledge
+                ack_pending_ = true;
+            }
+        }
         const uint16_t old = ctrl_;
         ctrl_ = c & kCtrlBits;
         if (!(ctrl_ & kSelect) || (ctrl_ & kPort2) != (old & kPort2)) deselect();  // /CS high, or the other port
@@ -127,6 +138,8 @@ void Sio::deselect() {
     first_ = true;
     ack_low_ = ack_high_ = kNever;
     ack_ = false;
+    if (ack_pending_) irq_flag_ = false;  // /ACK is dropped: as if it went high
+    ack_pending_ = false;
 }
 
 void Sio::update_irq() {
@@ -150,6 +163,8 @@ void Sio::sync(uint64_t now) {
         } else {
             ack_high_ = kNever;
             ack_ = false;
+            if (ack_pending_) irq_flag_ = false;
+            ack_pending_ = false;
         }
     }
 }

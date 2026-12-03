@@ -1,9 +1,10 @@
 // The Android app's native entry (#40, #41, #42, #83): SDL's Java side (SDLActivity) loads
 // libSDL3.so and then libanqa_host.so, and runs SDL_main on its own thread. It runs a runtime
 // packaged next to this library (libanqa_runtime_test.so, or libanqa_runtime_ps1.so when
-// MainActivity is started with `--es runtime ps1`) with the same runner as the Linux
-// anqa_run: the host's Vulkan window, audio and input, until Android ends the app. Logs go
-// to logcat, tag "anqa", including the validation layer's errors in debug builds.
+// MainActivity is started with `--es runtime ps1`, with a game pack's module from
+// `--es game <id>`, #92) with the same runner as the Linux anqa_run: the host's Vulkan
+// window, audio and input, until Android ends the app. Logs go to logcat, tag "anqa",
+// including the validation layer's errors in debug builds.
 // The runtime reads the user's dump and BIOS where they live, through the launcher (ADR 0019).
 #include "anqa_host.h"
 #include "run.h"
@@ -101,6 +102,10 @@ int main(int argc, char** argv) {
     std::snprintf(line, sizeof line, "app: SDL %d.%d.%d", SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v),
                   SDL_VERSIONNUM_MICRO(v));
     log(PHAL_LOG_INFO, line);
+    // Games run in landscape, either way up (the launcher stays portrait). The manifest asks
+    // for it too (sensorLandscape); SDL turns this hint into USER_LANDSCAPE when it makes the
+    // window, which also honours the phone's rotation lock. Without it SDL would pick its own.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     const std::string dir = library_dir();
     if (dir.empty()) {
         log(PHAL_LOG_ERROR, "app: can't find the app's library directory (dladdr)");
@@ -117,6 +122,16 @@ int main(int argc, char** argv) {
     // The window size only matters on desktops: SDL's Android windows always fill the screen.
     anqa_run::Options o;
     o.plugin = dir + "libanqa_runtime_" + runtime + ".so";
+    // A game pack packaged with the app (#92): its recompiled code, for the runtime to load.
+    if (argc > 2) {
+        const std::string game = argv[2];
+        if (runtime != "ps1" || !anqa_run::pack_id_ok(game)) {
+            std::snprintf(line, sizeof line, "app: no %s game pack named \"%.64s\"", runtime.c_str(), game.c_str());
+            log(PHAL_LOG_ERROR, line);
+            return 1;
+        }
+        o.module = dir + "libanqa_pack_" + game + ".so";
+    }
     // The user's dump and BIOS, read where they live (ADR 0019); o.imports stays empty, so
     // run() leaves this root alone.
     if (!set_imports()) log(PHAL_LOG_WARN, "app: can't reach the launcher's DumpFiles; runtimes see no imports");

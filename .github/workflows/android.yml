@@ -69,16 +69,18 @@ jobs:
           check com.ruqoomtech.anqa manifest application-id
           check 29 manifest min-sdk
           check 36 manifest target-sdk
+          # Games run in landscape (#92): MainActivity is sensorLandscape (6).
+          "$aa" manifest print "$apk" | grep -A12 'android:name="com.ruqoomtech.anqa.MainActivity"' | grep -q 'android:screenOrientation="6"'
           # Native libraries, arm64 only: the host and SDL (#40), the test and PS1 runtimes (#42,
-          # #83), plus the validation layer in the debug APK and never in the release one (ADR 0008, #41).
+          # #83), Ridge Racer's game pack (#92), plus the validation layer in the debug APK and never in the release one (ADR 0008, #41).
           libs() { "$aa" files list "$1" | grep '\.so$' | LC_ALL=C sort | tr '\n' ' '; }
           debug=$(libs "$apk")
           release=$(libs launcher/build/outputs/apk/release/launcher-release-unsigned.apk)
           echo "debug: $debug"
           echo "release: $release"
           a=/lib/arm64-v8a
-          [ "$debug" = "$a/libSDL3.so $a/libVkLayer_khronos_validation.so $a/libanqa_host.so $a/libanqa_runtime_ps1.so $a/libanqa_runtime_test.so " ]
-          [ "$release" = "$a/libSDL3.so $a/libanqa_host.so $a/libanqa_runtime_ps1.so $a/libanqa_runtime_test.so " ]
+          [ "$debug" = "$a/libSDL3.so $a/libVkLayer_khronos_validation.so $a/libanqa_host.so $a/libanqa_pack_ridge-racer-ntsc-u.so $a/libanqa_runtime_ps1.so $a/libanqa_runtime_test.so " ]
+          [ "$release" = "$a/libSDL3.so $a/libanqa_host.so $a/libanqa_pack_ridge-racer-ntsc-u.so $a/libanqa_runtime_ps1.so $a/libanqa_runtime_test.so " ]
           # Test-only libraries never ship (ADR 0009): no package of theirs in either APK's dex,
           # defined or referenced. The package name is the last tab-separated column.
           for f in "$apk" launcher/build/outputs/apk/release/launcher-release-unsigned.apk; do

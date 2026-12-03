@@ -17,6 +17,11 @@ sha256 = "<from tools/hash_dump.py>"
 sha1   = "<from tools/hash_dump.py>"
 size   = 0                              # bytes
 
+# ps1: code the recompiler can't find from the EXE (functions only reached through pointers),
+# for tools/ps1_pack/make.py. Optional; word-aligned addresses.
+[recomp]
+entries = []
+
 [requirements]
 min_ram_gb = 6
 vulkan     = "1.1"
